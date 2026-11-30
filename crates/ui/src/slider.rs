@@ -188,15 +188,21 @@ impl SliderState {
     }
 
     fn update_thumb_pos(&mut self) {
+        // Where `value` sits between the ends, as a drag reads a position.
+        let (min, max) = (self.min, self.max);
+        let along = |value: f32| {
+            if max > min {
+                (value.clamp(min, max) - min) / (max - min)
+            } else {
+                0.0
+            }
+        };
         match self.value {
             SliderValue::Single(value) => {
-                let percentage = value.clamp(self.min, self.max) / self.max;
-                self.percentage = 0.0..percentage;
+                self.percentage = 0.0..along(value);
             }
             SliderValue::Range(start, end) => {
-                let clamped_start = start.clamp(self.min, self.max);
-                let clamped_end = end.clamp(self.min, self.max);
-                self.percentage = (clamped_start / self.max)..(clamped_end / self.max);
+                self.percentage = along(start)..along(end);
             }
         }
     }
