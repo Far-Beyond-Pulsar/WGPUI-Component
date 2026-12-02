@@ -131,6 +131,8 @@ pub struct DockArea {
 
     /// The panel style, default is [`PanelStyle::Default`](PanelStyle::Default).
     pub(crate) panel_style: PanelStyle,
+    /// How this area draws its tab strips; `Tab` (large) unless set.
+    pub(crate) tab_variant: crate::tab::TabVariant,
 
     /// Dock channel - isolates this DockArea from others
     channel: tab_panel::DockChannel,
@@ -547,6 +549,7 @@ impl DockArea {
             bottom_dock: None,
             locked: false,
             panel_style: PanelStyle::Default,
+            tab_variant: crate::tab::TabVariant::default(),
             channel,
             _subscriptions: vec![],
         };
@@ -658,6 +661,21 @@ impl DockArea {
     pub fn panel_style(mut self, style: PanelStyle) -> Self {
         self.panel_style = style;
         self
+    }
+
+    /// Draw this area's tab strips with `variant` (default `Tab`). Editors and
+    /// plugin workspaces pass `TabVariant::Mini`; the main engine bar stays large.
+    pub fn tab_variant(mut self, variant: crate::tab::TabVariant) -> Self {
+        self.tab_variant = variant;
+        self
+    }
+
+    /// Set the tab variant on a live area.
+    pub fn set_tab_variant(&mut self, variant: crate::tab::TabVariant, cx: &mut Context<Self>) {
+        if self.tab_variant != variant {
+            self.tab_variant = variant;
+            cx.notify();
+        }
     }
 
     /// Set version of the dock area.

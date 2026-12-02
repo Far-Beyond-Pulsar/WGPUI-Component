@@ -80,6 +80,12 @@ impl TabBar {
         self
     }
 
+    /// The compact strip used inside editors and plugin workspaces.
+    pub fn mini(mut self) -> Self {
+        self.variant = TabVariant::Mini;
+        self
+    }
+
     pub fn with_menu(mut self, menu: bool) -> Self {
         self.menu = menu;
         self
@@ -168,6 +174,7 @@ impl RenderOnce for TabBar {
                 )
             }
             TabVariant::Underline => (cx.theme().transparent, Edges::all(px(0.))),
+            TabVariant::Mini => (cx.theme().secondary, Edges::all(px(0.))),
         };
 
         let tab_count = self.tab_count;
