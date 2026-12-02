@@ -182,6 +182,7 @@ impl TabPanel {
             return div().into_any_element();
         };
         let panel_style = dock_area.read(cx).panel_style;
+        let tab_variant = dock_area.read(cx).tab_variant;
 
         let left_dock_button = self.render_dock_toggle_button(DockPlacement::Left, window, cx);
         let bottom_dock_button = self.render_dock_toggle_button(DockPlacement::Bottom, window, cx);
@@ -324,6 +325,7 @@ impl TabPanel {
         }
 
         let tab_bar = TabBar::new("tab-bar")
+            .with_variant(tab_variant)
             .tab_item_top_offset(px(0.))
             .track_scroll(&self.tab_bar_scroll_handle)
             .when(
@@ -493,7 +495,7 @@ impl TabPanel {
                     }
                 }
             })
-            .last_empty_space(div().id("tab-bar-empty-space").h_full().min_w_16().when(
+            .last_empty_space(div().id("tab-bar-empty-space").h_full().min_w(if tab_variant == crate::tab::TabVariant::Mini { px(4.) } else { px(64.) }).when(
                 state.droppable,
                 |this| {
                     let channel = state.channel;

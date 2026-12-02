@@ -24,6 +24,7 @@ mod workspace_panel;
 
 pub use workspace_panel::WorkspacePanel;
 
+use crate::tab::TabVariant;
 use crate::dock::{DockArea, DockChannel, DockItem, DockPlacement, Panel, PanelView};
 use gpui::*;
 use std::sync::Arc;
@@ -36,7 +37,7 @@ pub struct Workspace {
 impl Workspace {
     /// Create a new workspace
     pub fn new(id: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let dock_area = cx.new(|cx| DockArea::new(id, None, window, cx));
+        let dock_area = cx.new(|cx| DockArea::new(id, None, window, cx).tab_variant(TabVariant::Mini));
 
         Self { dock_area }
     }
@@ -48,9 +49,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let dock_area = cx.new(|cx| DockArea::new_with_channel(id, None, channel, window, cx));
+        let dock_area = cx.new(|cx| DockArea::new_with_channel(id, None, channel, window, cx).tab_variant(TabVariant::Mini));
 
         Self { dock_area }
+    }
+
+    /// Workspaces draw the compact `Mini` tab strip by default (the main engine bar
+    /// is a `DockArea` and stays large). Pass `TabVariant::Tab` to opt back out.
+    pub fn set_tab_variant(&mut self, variant: TabVariant, cx: &mut Context<Self>) {
+        self.dock_area.update(cx, |dock_area, cx| dock_area.set_tab_variant(variant, cx));
     }
 
     /// Add a panel to the workspace at the specified placement

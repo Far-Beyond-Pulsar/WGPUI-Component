@@ -16,6 +16,10 @@ pub enum TabVariant {
     Pill,
     Segmented,
     Underline,
+    /// The compact strip used inside editors and plugin workspaces: a dark bar,
+    /// 12px labels, flat tabs divided by a 1px rule, the active tab on the
+    /// page background. `Tab` stays the default (the main engine bar).
+    Mini,
 }
 
 #[allow(dead_code)]
@@ -47,6 +51,9 @@ impl Default for TabStyle {
 
 impl TabVariant {
     pub(super) fn height(&self, size: Size) -> Pixels {
+        if matches!(self, TabVariant::Mini) {
+            return px(26.);
+        }
         match size {
             Size::XSmall => match self {
                 TabVariant::Underline => px(28.), // Increased from 26
@@ -68,32 +75,38 @@ impl TabVariant {
     }
 
     fn inner_height(&self, size: Size) -> Pixels {
+        if matches!(self, TabVariant::Mini) {
+            return px(26.);
+        }
         match size {
             Size::XSmall => match self {
                 TabVariant::Tab | TabVariant::Outline | TabVariant::Pill => px(22.), // Increased from 18
                 TabVariant::Segmented => px(20.), // Increased from 16
-                TabVariant::Underline => px(24.), // Increased from 20
+                TabVariant::Underline | TabVariant::Mini => px(24.), // Increased from 20
             },
             Size::Small => match self {
                 TabVariant::Tab | TabVariant::Outline | TabVariant::Pill => px(26.), // Increased from 22
                 TabVariant::Segmented => px(24.), // Increased from 20
-                TabVariant::Underline => px(26.), // Increased from 22
+                TabVariant::Underline | TabVariant::Mini => px(26.), // Increased from 22
             },
             Size::Large => match self {
                 TabVariant::Tab | TabVariant::Outline | TabVariant::Pill => px(40.), // Increased from 36
                 TabVariant::Segmented => px(32.), // Increased from 28
-                TabVariant::Underline => px(36.), // Increased from 32
+                TabVariant::Underline | TabVariant::Mini => px(36.), // Increased from 32
             },
             _ => match self {
                 TabVariant::Tab => px(34.),                        // Increased from 30
                 TabVariant::Outline | TabVariant::Pill => px(30.), // Increased from 26
                 TabVariant::Segmented => px(28.),                  // Increased from 24
-                TabVariant::Underline => px(30.),                  // Increased from 26
+                TabVariant::Underline | TabVariant::Mini => px(30.),                  // Increased from 26
             },
         }
     }
 
     fn inner_paddings(&self, size: Size) -> Edges<Pixels> {
+        if matches!(self, TabVariant::Mini) {
+            return Edges { left: px(6.), right: px(6.), top: px(0.), bottom: px(0.) };
+        }
         let padding_x = match size {
             Size::XSmall => px(8.),
             Size::Small => px(10.),
@@ -125,6 +138,9 @@ impl TabVariant {
     }
 
     fn inner_margins(&self, size: Size) -> Edges<Pixels> {
+        if matches!(self, TabVariant::Mini) {
+            return Edges::all(px(0.));
+        }
         match size {
             Size::XSmall => match self {
                 TabVariant::Underline => Edges {
@@ -163,6 +179,13 @@ impl TabVariant {
 
     fn normal(&self, cx: &App) -> TabStyle {
         match self {
+            TabVariant::Mini => TabStyle {
+                fg: cx.theme().muted_foreground,
+                bg: cx.theme().transparent,
+                borders: Edges { right: px(1.), ..Default::default() },
+                border_color: cx.theme().border,
+                ..Default::default()
+            },
             TabVariant::Tab => TabStyle {
                 fg: cx.theme().tab_foreground.opacity(0.55), // Quiet when inactive
                 bg: cx.theme().transparent,
@@ -214,6 +237,13 @@ impl TabVariant {
 
     fn hovered(&self, selected: bool, cx: &App) -> TabStyle {
         match self {
+            TabVariant::Mini => TabStyle {
+                fg: cx.theme().foreground,
+                bg: if selected { cx.theme().background } else { cx.theme().foreground.opacity(0.04) },
+                borders: Edges { right: px(1.), ..Default::default() },
+                border_color: cx.theme().border,
+                ..Default::default()
+            },
             TabVariant::Tab => TabStyle {
                 fg: if selected {
                     cx.theme().tab_active_foreground
@@ -278,6 +308,13 @@ impl TabVariant {
 
     fn selected(&self, cx: &App) -> TabStyle {
         match self {
+            TabVariant::Mini => TabStyle {
+                fg: cx.theme().foreground,
+                bg: cx.theme().background,
+                borders: Edges { right: px(1.), ..Default::default() },
+                border_color: cx.theme().border,
+                ..Default::default()
+            },
             TabVariant::Tab => TabStyle {
                 fg: cx.theme().tab_active_foreground,
                 bg: cx.theme().foreground.opacity(0.07), // lighter than the black bar
@@ -329,6 +366,13 @@ impl TabVariant {
 
     fn disabled(&self, selected: bool, cx: &App) -> TabStyle {
         match self {
+            TabVariant::Mini => TabStyle {
+                fg: cx.theme().muted_foreground.opacity(0.5),
+                bg: if selected { cx.theme().background } else { cx.theme().transparent },
+                borders: Edges { right: px(1.), ..Default::default() },
+                border_color: cx.theme().border,
+                ..Default::default()
+            },
             TabVariant::Tab => TabStyle {
                 fg: cx.theme().muted_foreground.opacity(0.5),
                 bg: cx.theme().transparent,
@@ -528,6 +572,12 @@ impl Tab {
         self
     }
 
+    /// Use the compact Mini variant.
+    pub fn mini(mut self) -> Self {
+        self.variant = TabVariant::Mini;
+        self
+    }
+
     /// Set the left side of the tab
     pub fn prefix(mut self, prefix: impl Into<AnyElement>) -> Self {
         self.prefix = Some(prefix.into());
@@ -635,8 +685,10 @@ impl RenderOnce for Tab {
         let height = self.variant.height(self.size);
 
         // Modern tab styling: rounded top corners only (Chrome/VS Code/UE5 style)
-        let is_tab_variant = matches!(self.variant, TabVariant::Tab);
-        let top_radius = if is_tab_variant {
+        let is_tab_variant = matches!(self.variant, TabVariant::Tab | TabVariant::Mini);
+        let top_radius = if self.variant == TabVariant::Mini {
+            px(5.)
+        } else if is_tab_variant {
             px(8.)
         } else {
             tab_style.radius
@@ -660,6 +712,7 @@ impl RenderOnce for Tab {
             })
             .when(self.sleeping, |this| this.italic())
             .map(|this| match self.size {
+                _ if self.variant == TabVariant::Mini => this.text_xs(),
                 Size::XSmall => this.text_xs(),
                 Size::Large => this.text_base(),
                 _ => this.text_sm(),
