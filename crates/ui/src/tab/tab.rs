@@ -684,7 +684,7 @@ impl RenderOnce for Tab {
         let inner_height = self.variant.inner_height(self.size);
         let height = self.variant.height(self.size);
 
-        // Modern tab styling: rounded top corners only (Chrome/VS Code/UE5 style)
+        // Modern tab styling: rounded top corners only (Chrome/VS Code style)
         let is_tab_variant = matches!(self.variant, TabVariant::Tab | TabVariant::Mini);
         let top_radius = if self.variant == TabVariant::Mini {
             px(5.)

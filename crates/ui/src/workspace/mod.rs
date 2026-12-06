@@ -1,6 +1,6 @@
 //! Modular Workspace System
 //!
-//! A complete, reusable docking workspace similar to VS Code, Unreal Engine, etc.
+//! A complete, reusable docking workspace similar to VS Code and game-engine editors
 //! Features:
 //! - Fully draggable tabs between any panel
 //! - Dynamic panel creation/removal
