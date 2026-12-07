@@ -630,6 +630,22 @@ impl SyntaxHighlighter {
     }
 }
 
+/// Highlight `text` once, as the code editor does: the byte ranges of `text`
+/// with the style `theme` gives each, for a registered language (`json`).
+/// For output that is not edited (a terminal block, a log line); an editor
+/// keeps a [`SyntaxHighlighter`] and updates it. Ranges are in order and do
+/// not overlap; text no rule covers has the default style.
+#[cfg(not(target_family = "wasm"))]
+pub fn highlight_text(
+    language: &str,
+    text: &str,
+    theme: &HighlightTheme,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let mut highlighter = SyntaxHighlighter::new(language);
+    highlighter.update(None, &Rope::from_str(text));
+    highlighter.styles(&(0..text.len()), theme)
+}
+
 /// To merge intersection ranges, let the subsequent range cover
 /// the previous overlapping range and split the previous range.
 ///
