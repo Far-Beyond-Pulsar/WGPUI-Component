@@ -17,8 +17,9 @@ pub enum TabVariant {
     Segmented,
     Underline,
     /// The compact strip used inside editors and plugin workspaces: a dark bar,
-    /// 12px labels, flat tabs divided by a 1px rule, the active tab on the
-    /// page background. `Tab` stays the default (the main engine bar).
+    /// 12px labels, rectangular tabs where only the selected one is raised on
+    /// the page background with rounded top corners; the rest share the bar
+    /// background. `Tab` stays the default (the main engine bar).
     Mini,
 }
 
@@ -182,8 +183,6 @@ impl TabVariant {
             TabVariant::Mini => TabStyle {
                 fg: cx.theme().muted_foreground,
                 bg: cx.theme().transparent,
-                borders: Edges { right: px(1.), ..Default::default() },
-                border_color: cx.theme().border,
                 ..Default::default()
             },
             TabVariant::Tab => TabStyle {
@@ -240,8 +239,6 @@ impl TabVariant {
             TabVariant::Mini => TabStyle {
                 fg: cx.theme().foreground,
                 bg: if selected { cx.theme().background } else { cx.theme().foreground.opacity(0.04) },
-                borders: Edges { right: px(1.), ..Default::default() },
-                border_color: cx.theme().border,
                 ..Default::default()
             },
             TabVariant::Tab => TabStyle {
@@ -311,8 +308,6 @@ impl TabVariant {
             TabVariant::Mini => TabStyle {
                 fg: cx.theme().foreground,
                 bg: cx.theme().background,
-                borders: Edges { right: px(1.), ..Default::default() },
-                border_color: cx.theme().border,
                 ..Default::default()
             },
             TabVariant::Tab => TabStyle {
@@ -369,8 +364,6 @@ impl TabVariant {
             TabVariant::Mini => TabStyle {
                 fg: cx.theme().muted_foreground.opacity(0.5),
                 bg: if selected { cx.theme().background } else { cx.theme().transparent },
-                borders: Edges { right: px(1.), ..Default::default() },
-                border_color: cx.theme().border,
                 ..Default::default()
             },
             TabVariant::Tab => TabStyle {
@@ -684,15 +677,11 @@ impl RenderOnce for Tab {
         let inner_height = self.variant.inner_height(self.size);
         let height = self.variant.height(self.size);
 
-        // Modern tab styling: rounded top corners only (Chrome/VS Code style)
+        // Modern tab styling: rounded top corners only (Chrome/VS Code style).
+        // Mini tabs are rectangular; only the selected one rounds its top.
         let is_tab_variant = matches!(self.variant, TabVariant::Tab | TabVariant::Mini);
-        let top_radius = if self.variant == TabVariant::Mini {
-            px(5.)
-        } else if is_tab_variant {
-            px(8.)
-        } else {
-            tab_style.radius
-        };
+        let mini_selected = self.variant == TabVariant::Mini && self.selected;
+        let top_radius = if is_tab_variant { px(8.) } else { tab_style.radius };
 
         let base = self
             .base
@@ -724,8 +713,11 @@ impl RenderOnce for Tab {
             .border_b(tab_style.borders.bottom)
             .border_color(tab_style.border_color);
 
-        // Apply top-only rounding for Tab variant
-        let base = if is_tab_variant {
+        // Apply the variant's rounding: selected Mini tabs round their top
+        // corners, Tab rounds its top, everything else stays square.
+        let base = if mini_selected {
+            base.rounded_tl(px(8.)).rounded_tr(px(8.))
+        } else if is_tab_variant {
             base.rounded_tl(top_radius).rounded_tr(top_radius)
         } else {
             base.rounded(tab_style.radius)
@@ -742,7 +734,9 @@ impl RenderOnce for Tab {
                     .border_b(hover_style.borders.bottom)
                     .border_color(hover_style.border_color);
 
-                if is_tab_variant {
+                if mini_selected {
+                    hover_base.rounded_tl(px(8.)).rounded_tr(px(8.))
+                } else if is_tab_variant {
                     hover_base.rounded_tl(top_radius).rounded_tr(top_radius)
                 } else {
                     hover_base
