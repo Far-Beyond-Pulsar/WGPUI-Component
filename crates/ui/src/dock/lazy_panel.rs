@@ -163,9 +163,9 @@ impl LazyPanel {
                 self.life = TabLife::Awake;
                 self.failed = false;
                 self.last_used = Instant::now();
-                if self.active {
-                    panel.set_active(true, window, cx);
-                }
+                // Told either way: a panel built while its tab is behind another
+                // starts out believing it is shown, and a viewport that believes it draws.
+                panel.set_active(self.active, window, cx);
                 self.inner = Some(panel);
                 cx.emit(PanelEvent::LayoutChanged);
             }
