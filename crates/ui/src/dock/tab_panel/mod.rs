@@ -1,11 +1,12 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
     div, prelude::FluentBuilder, px, relative, rems, size, AnyElement, AnyWindowHandle, App,
     AppContext, Bounds, Context, Corner, DismissEvent, Div, DragMoveEvent, Empty, Entity, EventEmitter,
-    FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement, Pixels, Point,
+    EntityId, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement, Pixels, Point,
     ReadGlobal, Render, ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement,
     Styled, UpdateGlobal, WeakEntity, Window, WindowBounds, WindowKind, WindowOptions,
 };
@@ -178,6 +179,11 @@ pub struct TabPanel {
         Rc<dyn Fn(Arc<dyn PanelView>, AnyElement, &mut Window, &mut App) -> AnyElement>,
     >,
     pub(crate) tab_preview_area_hover: Option<Rc<dyn Fn(bool, &mut Window, &mut App)>>,
+    /// What this group last told each panel about being the displayed tab
+    /// (see [`Self::schedule_active_sync`]).
+    pub(crate) notified_active: HashMap<EntityId, bool>,
+    /// A reconcile is queued for this frame.
+    pub(crate) active_sync_pending: bool,
 }
 
 impl TabPanel {
@@ -211,6 +217,8 @@ impl TabPanel {
             tab_bar_hidden: false,
             tab_preview_decorator: None,
             tab_preview_area_hover: None,
+            notified_active: HashMap::new(),
+            active_sync_pending: false,
         }
     }
 
@@ -305,6 +313,61 @@ impl TabPanel {
         }
     }
 
+    /// Queue one reconcile for this frame that tells every panel whether it is
+    /// the displayed tab, delivering only what changed since this group last
+    /// told it. The net state is read when the reconcile runs, so several
+    /// changes in one frame (a layout restore adds every tab, then picks the
+    /// active one) deliver one coherent answer. A panel never told anything
+    /// is told its first state, true or false: it starts out believing
+    /// nothing, and a viewport that thinks it is shown draws.
+    pub(crate) fn schedule_active_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_sync_pending {
+            return;
+        }
+        self.active_sync_pending = true;
+        cx.spawn_in(window, async move |view, cx| {
+            _ = cx.update(|window, cx| {
+                let Ok(changes) = view.update(cx, |view, _| view.reconcile_active()) else {
+                    return;
+                };
+                // Outside the group's update, so a handler may call back into it.
+                for (panel, active) in changes {
+                    panel.set_active(active, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The deliveries this group owes, deactivations first.
+    pub(crate) fn reconcile_active(&mut self) -> Vec<(Arc<dyn PanelView>, bool)> {
+        self.active_sync_pending = false;
+        let displayed = match self.collapsed || self.panels.is_empty() {
+            true => None,
+            false => Some(self.active_ix.min(self.panels.len() - 1)),
+        };
+        let mut live = HashMap::with_capacity(self.panels.len());
+        let mut off = Vec::new();
+        let mut on = Vec::new();
+        for (ix, panel) in self.panels.iter().enumerate() {
+            let id = panel.view().entity_id();
+            let want = displayed == Some(ix);
+            live.insert(id, want);
+            if self.notified_active.get(&id) != Some(&want) {
+                if want {
+                    on.push((panel.clone(), true));
+                } else {
+                    off.push((panel.clone(), false));
+                }
+            }
+        }
+        // A panel that left the group is forgotten: arriving elsewhere (or
+        // back) it is told its state again.
+        self.notified_active = live;
+        off.extend(on);
+        off
+    }
+
     /// Public method to set the active tab by index.
     pub fn set_active_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix == self.active_ix {
@@ -317,20 +380,7 @@ impl TabPanel {
         self.tab_bar_scroll_handle.scroll_to_item(ix);
         self.focus_active_panel(window, cx);
 
-        // Sync the active state to all panels
-        cx.spawn_in(window, async move |view, cx| {
-            _ = cx.update(|window, cx| {
-                _ = view.update(cx, |view, cx| {
-                    if let Some(last_active) = view.panels.get(last_active_ix) {
-                        last_active.set_active(false, window, cx);
-                    }
-                    if let Some(active) = view.panels.get(view.active_ix) {
-                        active.set_active(true, window, cx);
-                    }
-                });
-            });
-        })
-        .detach();
+        self.schedule_active_sync(window, cx);
 
         cx.emit(PanelEvent::LayoutChanged);
         cx.emit(PanelEvent::TabChanged {
@@ -375,6 +425,8 @@ impl TabPanel {
         if active {
             self.set_active_tab(self.panels.len() - 1, window, cx);
         }
+        // A first panel, or one that is not shown, still has to be told.
+        self.schedule_active_sync(window, cx);
         cx.emit(PanelEvent::LayoutChanged);
         cx.notify();
     }
@@ -396,6 +448,8 @@ impl TabPanel {
 
         self.panels.insert(ix, panel);
         self.set_active_tab(ix, window, cx);
+        // Inserted at the shown index, the shown tab is another panel.
+        self.schedule_active_sync(window, cx);
         cx.emit(PanelEvent::LayoutChanged);
         cx.notify();
     }
@@ -552,10 +606,7 @@ impl TabPanel {
             let fallback_ix = removed_ix.saturating_sub(1).min(self.panels.len() - 1);
             self.active_ix = fallback_ix;
             self.focus_active_panel(window, cx);
-
-            for (ix, p) in self.panels.iter().enumerate() {
-                p.set_active(ix == self.active_ix, window, cx);
-            }
+            self.schedule_active_sync(window, cx);
 
             cx.emit(PanelEvent::TabChanged {
                 active_index: self.active_ix,
@@ -567,6 +618,7 @@ impl TabPanel {
 
         if self.active_ix >= self.panels.len() {
             self.active_ix = self.panels.len() - 1;
+            self.schedule_active_sync(window, cx);
         }
     }
 
@@ -591,9 +643,7 @@ impl TabPanel {
         cx: &mut Context<Self>,
     ) {
         self.collapsed = collapsed;
-        if let Some(panel) = self.panels.get(self.active_ix) {
-            panel.set_active(!collapsed, window, cx);
-        }
+        self.schedule_active_sync(window, cx);
         cx.notify();
     }
 

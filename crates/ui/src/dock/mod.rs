@@ -347,6 +347,8 @@ impl DockItem {
                 tab_panel.add_panel(item.clone(), window, cx)
             }
             tab_panel.active_ix = active_ix;
+            // The index was set directly: every panel hears the final answer.
+            tab_panel.schedule_active_sync(window, cx);
             tab_panel
         });
 
