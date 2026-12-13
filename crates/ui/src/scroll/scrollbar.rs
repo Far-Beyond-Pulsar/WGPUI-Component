@@ -873,17 +873,23 @@ impl Element for Scrollbar {
                     idle_state
                 };
 
+            let appearance = crate::UiAppearance::get(cx);
+            let adjustment = px(appearance.scrollbar_thumb_adjustment);
+            let thumb_width = thumb_width + adjustment;
+            let radius = radius + adjustment / 2.;
+
             // Slide in from the edge when it appears, and out when it goes.
             let now = Instant::now();
             let shown = thumb_bg.a > 0.;
             let mut slides = state.get().slides;
             let slide = &mut slides[usize::from(!is_vertical)];
-            slide.aim(if shown { 1. } else { 0. }, now);
+            let target = if shown { 1. } else { 0. };
+            slide.aim(target, now);
             if shown {
                 slide.colors = Some((thumb_bg, bar_bg));
             }
-            let presence = slide.value(now);
-            if !slide.settled(now) {
+            let presence = if appearance.reduced_motion { target } else { slide.value(now) };
+            if !appearance.reduced_motion && !slide.settled(now) {
                 window.request_animation_frame();
             }
             let (mut thumb_bg, mut bar_bg) = match slide.colors {

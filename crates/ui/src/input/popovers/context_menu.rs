@@ -6,6 +6,7 @@ use gpui::{
 use rust_i18n::t;
 
 use crate::{
+    ActiveTheme as _,
     input::{self, popovers::ContextMenu, InputState},
     popup_menu::PopupMenu,
 };
@@ -127,7 +128,7 @@ impl MouseContextMenu {
 }
 
 impl Render for MouseContextMenu {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.open {
             return div().into_any_element();
         }
@@ -139,8 +140,8 @@ impl Render for MouseContextMenu {
                 .position(self.mouse_position)
                 .child(
                     div()
-                        .font_family(".SystemUIFont")
-                        .text_size(px(14.))
+                        .font_family(cx.theme().font_family.clone())
+                        .text_size(cx.theme().font_size)
                         .cursor_default()
                         .child(self.menu.clone()),
                 ),

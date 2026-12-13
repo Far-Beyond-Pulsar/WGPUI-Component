@@ -1,5 +1,5 @@
 use crate::{highlighter::HighlightTheme, scroll::ScrollbarShow};
-use gpui::{px, App, Global, Hsla, Pixels, SharedString, Window, WindowAppearance};
+use gpui::{px, App, FontWeight, Global, Hsla, Pixels, SharedString, Window, WindowAppearance};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -25,6 +25,63 @@ pub fn init(cx: &mut App) {
 
     Theme::sync_system_appearance(None, cx);
     Theme::sync_scrollbar_appearance(cx);
+}
+
+#[derive(Clone, Copy)]
+pub enum TabCloseButtons {
+    All,
+    Active,
+    Hidden,
+}
+
+/// Application-wide component behavior alongside the active theme.
+#[derive(Clone, Copy)]
+pub struct UiAppearance {
+    pub follow_system_theme: bool,
+    pub font_weight: FontWeight,
+    pub line_height: Option<f32>,
+    pub reduced_motion: bool,
+    pub tooltips: bool,
+    pub tooltip_delay_ms: u64,
+    pub tooltip_shortcuts: bool,
+    pub scrollbar_thumb_adjustment: f32,
+    pub tab_size: crate::Size,
+    pub tab_icons: bool,
+    pub tab_close_buttons: TabCloseButtons,
+}
+
+impl Default for UiAppearance {
+    fn default() -> Self {
+        Self {
+            follow_system_theme: false,
+            font_weight: FontWeight::NORMAL,
+            line_height: None,
+            reduced_motion: false,
+            tooltips: true,
+            tooltip_delay_ms: 250,
+            tooltip_shortcuts: true,
+            scrollbar_thumb_adjustment: 0.,
+            tab_size: crate::Size::Medium,
+            tab_icons: true,
+            tab_close_buttons: TabCloseButtons::All,
+        }
+    }
+}
+
+impl Global for UiAppearance {}
+
+impl UiAppearance {
+    pub fn get(cx: &App) -> Self {
+        cx.try_global::<Self>().copied().unwrap_or_default()
+    }
+
+    pub fn show_tab_close_button(self, active: bool) -> bool {
+        match self.tab_close_buttons {
+            TabCloseButtons::All => true,
+            TabCloseButtons::Active => active,
+            TabCloseButtons::Hidden => false,
+        }
+    }
 }
 
 pub trait ActiveTheme {

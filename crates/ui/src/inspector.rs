@@ -517,7 +517,7 @@ fn render_inspector(
     v_flex()
         .id("inspector")
         .relative()
-        .font_family(".SystemUIFont")
+        .font_family(cx.theme().font_family.clone())
         .size_full()
         .bg(cx.theme().background)
         .border_l_1()

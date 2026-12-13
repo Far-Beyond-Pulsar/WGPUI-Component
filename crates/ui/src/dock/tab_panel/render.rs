@@ -325,6 +325,7 @@ impl TabPanel {
         }
 
         let tab_bar = TabBar::new("tab-bar")
+            .with_size(crate::UiAppearance::get(cx).tab_size)
             .with_variant(tab_variant)
             .tab_item_top_offset(px(0.))
             .track_scroll(&self.tab_bar_scroll_handle)
@@ -352,8 +353,12 @@ impl TabPanel {
                     let is_active = active.as_ref() == Some(panel) && !collapsed_self;
 
                     let asleep = panel.life(cx) == crate::dock::TabLife::Sleeping;
+                    let appearance = crate::UiAppearance::get(cx);
                     let mut tab = Tab::empty()
-                        .when_some(panel.tab_icon(cx), |this, icon| this.with_icon(icon))
+                        .when_some(
+                            appearance.tab_icons.then(|| panel.tab_icon(cx)).flatten(),
+                            |this, icon| this.with_icon(icon),
+                        )
                         .sleeping(asleep)
                         .unsaved(panel.tab_unsaved(cx))
                         .map(|this| {
@@ -461,7 +466,7 @@ impl TabPanel {
                         })
                     });
 
-                    tab = tab.when(!lock_close, |tab| {
+                    tab = tab.when(!lock_close && appearance.show_tab_close_button(is_active), |tab| {
                         tab.suffix(
                             h_flex()
                                 .gap_1()

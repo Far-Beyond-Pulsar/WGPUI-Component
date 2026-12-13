@@ -271,19 +271,25 @@ impl RenderOnce for Drawer {
                                         .child(footer),
                                 )
                             })
-                            .with_animation(
-                                "slide",
-                                Animation::new(Duration::from_secs_f64(0.15)),
-                                move |this, delta| {
-                                    let y = px(-100.) + delta * px(100.);
-                                    this.map(|this| match placement {
-                                        Placement::Top => this.top(y),
-                                        Placement::Right => this.right(y),
-                                        Placement::Bottom => this.bottom(y),
-                                        Placement::Left => this.left(y),
-                                    })
-                                },
-                            ),
+                            .map(|this| {
+                                if crate::UiAppearance::get(cx).reduced_motion {
+                                    return this.into_any_element();
+                                }
+                                this.with_animation(
+                                    "slide",
+                                    Animation::new(Duration::from_secs_f64(0.15)),
+                                    move |this, delta| {
+                                        let y = px(-100.) + delta * px(100.);
+                                        this.map(|this| match placement {
+                                            Placement::Top => this.top(y),
+                                            Placement::Right => this.right(y),
+                                            Placement::Bottom => this.bottom(y),
+                                            Placement::Left => this.left(y),
+                                        })
+                                    },
+                                )
+                                .into_any_element()
+                            }),
                     ),
             )
     }

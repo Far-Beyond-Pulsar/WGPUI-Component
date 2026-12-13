@@ -152,7 +152,7 @@ impl RenderOnce for Switch {
                                 .size(bar_width)
                                 .map(|this| {
                                     let prev_checked = toggle_state.read(cx);
-                                    if !self.disabled && *prev_checked != checked {
+                                    if !crate::UiAppearance::get(cx).reduced_motion && !self.disabled && *prev_checked != checked {
                                         let duration = Duration::from_secs_f64(0.15);
                                         cx.spawn({
                                             let toggle_state = toggle_state.clone();
