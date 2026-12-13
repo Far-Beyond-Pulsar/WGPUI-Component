@@ -474,7 +474,7 @@ impl RenderOnce for Button {
             .flex()
             .flex_shrink_0()
             .items_center()
-            .justify_center()
+            .when(self.style.justify_content.is_none(), |this| this.justify_center())
             .cursor_default()
             .when(self.variant.is_link(), |this| this.cursor_pointer())
             .when(cx.theme().shadow && normal_style.shadow, |this| {
