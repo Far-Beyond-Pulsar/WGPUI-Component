@@ -569,18 +569,23 @@ impl Element for VirtualList {
 
         let axis = self.axis;
 
-        let mut scroll_state = self.scroll_handle.state.borrow_mut();
-        scroll_state.axis = axis;
-        scroll_state.items_count = self.items_count;
-
         let mut scroll_offset = self.scroll_handle.offset();
-        if let Some(scroll_to_item) = scroll_state.deferred_scroll_to_item.take() {
-            scroll_offset = self.scroll_to_deferred_item(
-                scroll_offset,
-                &items_bounds,
-                &content_bounds,
-                scroll_to_item,
-            );
+        {
+            // Scope the mutable borrow: item rendering below can re-enter the
+            // scroll handle (e.g. a chat panel auto-scrolling to bottom from a
+            // measure callback), which would panic on an active RefMut borrow.
+            let mut scroll_state = self.scroll_handle.state.borrow_mut();
+            scroll_state.axis = axis;
+            scroll_state.items_count = self.items_count;
+
+            if let Some(scroll_to_item) = scroll_state.deferred_scroll_to_item.take() {
+                scroll_offset = self.scroll_to_deferred_item(
+                    scroll_offset,
+                    &items_bounds,
+                    &content_bounds,
+                    scroll_to_item,
+                );
+            }
         }
         scroll_offset = scroll_offset.min(&point(px(0.), px(0.)));
 
