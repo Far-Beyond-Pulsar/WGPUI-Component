@@ -178,7 +178,7 @@ impl Element for CarouselScrollMask {
             });
 
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
-                if !phase.capture() || !hitbox_id.should_handle_scroll(window) {
+                if !phase.bubble() || !hitbox_id.should_handle_scroll(window) {
                     return;
                 }
 
@@ -276,7 +276,7 @@ mod tests {
     use crate::{
         button::Button,
         carousel::{
-            Carousel, CarouselContent, CarouselItem, CarouselState, state::SCROLL_EVENT_SEPARATION,
+            Carousel, CarouselContent, CarouselItem, CarouselState,
         },
     };
 
@@ -457,7 +457,7 @@ mod tests {
         assert_eq!(outer_handle.offset().y, px(0.));
 
         // A new notch at the edge scrolls the surrounding document instead.
-        cx.executor().advance_clock(SCROLL_EVENT_SEPARATION);
+        cx.executor().advance_clock(std::time::Duration::from_millis(200));
         cx.run_until_parked();
         wheel_line(cx, -1.);
         assert_eq!(
@@ -484,7 +484,8 @@ mod tests {
             Some(1)
         );
 
-        // A gesture that begins at the edge scrolls the document instead.
+        // A separate gesture at the edge is free to scroll the document.
+        cx.executor().advance_clock(std::time::Duration::from_millis(200));
         swipe(cx, -50., TouchPhase::Started);
         assert!(outer_handle.offset().y < px(0.));
     }

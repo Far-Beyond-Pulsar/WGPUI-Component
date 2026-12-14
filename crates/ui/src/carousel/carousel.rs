@@ -456,6 +456,7 @@ impl RenderOnce for CarouselContent {
             .when(axis.is_vertical(), |this| this.flex_col())
             .refine_style(&self.style)
             .overflow_hidden()
+            .child(CarouselScrollMask::new(axis, &self.state).id(viewport_id.clone()))
             .child(
                 // As a flex child the track grows by its negative leading
                 // margin, so the padded items fill the frame on both edges.
@@ -479,7 +480,6 @@ impl RenderOnce for CarouselContent {
                     })
                     .refine_style(&self.track_style),
             )
-            .child(CarouselScrollMask::new(axis, &self.state).id(viewport_id))
             .on_prepaint(move |frame, _, cx| {
                 let next = CarouselGeometry::read(
                     geometry_state.read(cx),

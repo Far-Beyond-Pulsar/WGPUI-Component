@@ -1,4 +1,4 @@
-//! Vistual List for render a large number of differently sized rows/columns.
+//! Virtual List for render a large number of differently sized rows/columns.
 //!
 //! > NOTE: This must ensure each column width or row height.
 //!
@@ -12,7 +12,6 @@
 //! This is useful for more complex layout, for example, a table with different row height.
 use std::{
     cell::RefCell,
-    cmp,
     ops::{Deref, Range},
     rc::Rc,
 };
@@ -21,8 +20,8 @@ use gpui::{
     div, point, px, size, Along, AnyElement, App, AvailableSpace, Axis, Bounds, ContentMask,
     Context, DeferredScrollToItem, Div, Element, ElementId, Entity, GlobalElementId, Half, Hitbox,
     InteractiveElement, IntoElement, IsZero as _, ListSizingBehavior, Pixels, Point, Render,
-    ScrollHandle, ScrollStrategy, Size, Stateful, StatefulInteractiveElement, StyleRefinement,
-    Styled, Window,
+    ScrollHandle, ScrollStrategy, Size, SmoothScrollState, Stateful, StatefulInteractiveElement,
+    StyleRefinement, Styled, Window,
 };
 use smallvec::SmallVec;
 
@@ -30,7 +29,9 @@ use crate::{scroll::ScrollHandleOffsetable, AxisExt, PixelsExt};
 
 struct VirtualListScrollHandleState {
     axis: Axis,
-    items_count: usize,
+    scroll_to_end: Option<bool>,
+    smooth_scroll: SmoothScrollState,
+    previous_layout: Option<(ItemSizeLayout, Pixels)>,
     pub deferred_scroll_to_item: Option<DeferredScrollToItem>,
 }
 
@@ -61,6 +62,9 @@ impl ScrollHandleOffsetable for VirtualListScrollHandle {
 
     fn set_offset(&self, offset: Point<Pixels>) {
         self.base_handle.set_offset(offset);
+        let mut state = self.state.borrow_mut();
+        let axis = state.axis;
+        state.smooth_scroll.snap_to(offset.along(axis));
     }
 
     fn content_size(&self) -> Size<Pixels> {
@@ -81,7 +85,9 @@ impl VirtualListScrollHandle {
         VirtualListScrollHandle {
             state: Rc::new(RefCell::new(VirtualListScrollHandleState {
                 axis: Axis::Vertical,
-                items_count: 0,
+                scroll_to_end: None,
+                smooth_scroll: SmoothScrollState::default(),
+                previous_layout: None,
                 deferred_scroll_to_item: None,
             })),
             base_handle: ScrollHandle::default(),
@@ -100,6 +106,7 @@ impl VirtualListScrollHandle {
     /// Scroll to the item at the given index, with an additional offset items.
     fn scroll_to_item_with_offset(&self, ix: usize, strategy: ScrollStrategy, offset: usize) {
         let mut state = self.state.borrow_mut();
+        state.scroll_to_end = None;
         state.deferred_scroll_to_item = Some(DeferredScrollToItem {
             item_index: ix,
             strategy,
@@ -110,8 +117,18 @@ impl VirtualListScrollHandle {
 
     /// Scrolls to the bottom of the list.
     pub fn scroll_to_bottom(&self) {
-        let items_count = self.state.borrow().items_count;
-        self.scroll_to_item(items_count.saturating_sub(1), ScrollStrategy::Top);
+        self.scroll_to_end(false);
+    }
+
+    /// Glide to the end of the list using the current layout.
+    pub fn scroll_to_bottom_smooth(&self) {
+        self.scroll_to_end(true);
+    }
+
+    fn scroll_to_end(&self, animate: bool) {
+        let mut state = self.state.borrow_mut();
+        state.deferred_scroll_to_item = None;
+        state.scroll_to_end = Some(animate);
     }
 }
 
@@ -188,6 +205,8 @@ where
         item_sizes,
         render_items: Box::new(render_range),
         sizing_behavior: ListSizingBehavior::default(),
+        preserve_scroll_anchor: false,
+        smooth_scrolling: true,
     }
 }
 
@@ -203,6 +222,8 @@ pub struct VirtualList {
         dyn for<'a> Fn(Range<usize>, &'a mut Window, &'a mut App) -> SmallVec<[AnyElement; 64]>,
     >,
     sizing_behavior: ListSizingBehavior,
+    preserve_scroll_anchor: bool,
+    smooth_scrolling: bool,
 }
 
 impl Styled for VirtualList {
@@ -218,6 +239,13 @@ impl VirtualList {
         self
     }
 
+    /// Preserve the leading visible row when item sizes change, or keep the
+    /// viewport at the end if it was already there.
+    pub fn with_scroll_anchoring(mut self) -> Self {
+        self.preserve_scroll_anchor = true;
+        self
+    }
+
     /// Set the sizing behavior for the list.
     pub fn with_sizing_behavior(mut self, behavior: ListSizingBehavior) -> Self {
         self.sizing_behavior = behavior;
@@ -229,6 +257,8 @@ impl VirtualList {
     /// Table is special, because the `scroll_handle` is based on Table head (That is not a virtual list).
     pub(crate) fn with_scroll_handle(mut self, scroll_handle: &VirtualListScrollHandle) -> Self {
         self.base = div().id(self.id.clone()).size_full();
+        // The table header owns this offset and moves together with the list.
+        self.smooth_scrolling = false;
         self.scroll_handle = scroll_handle.clone();
         self
     }
@@ -236,15 +266,24 @@ impl VirtualList {
     fn scroll_to_deferred_item(
         &self,
         scroll_offset: Point<Pixels>,
-        items_bounds: &[Bounds<Pixels>],
+        layout: &ItemSizeLayout,
         content_bounds: &Bounds<Pixels>,
         scroll_to_item: DeferredScrollToItem,
     ) -> Point<Pixels> {
-        let Some(bounds) = items_bounds
-            .get(scroll_to_item.item_index + scroll_to_item.offset)
-            .cloned()
-        else {
+        let ix = scroll_to_item.item_index + scroll_to_item.offset;
+        let Some(&origin) = layout.origins.get(ix) else {
             return scroll_offset;
+        };
+        let item_size = layout.sizes[ix];
+        let bounds = match self.axis {
+            Axis::Horizontal => Bounds {
+                origin: point(content_bounds.left() + origin, px(0.)),
+                size: size(item_size, content_bounds.size.height),
+            },
+            Axis::Vertical => Bounds {
+                origin: point(px(0.), content_bounds.top() + origin),
+                size: size(content_bounds.size.width, item_size),
+            },
         };
 
         let mut scroll_offset = scroll_offset;
@@ -277,7 +316,6 @@ impl VirtualList {
                 }
             }
         }
-        self.scroll_handle.set_offset(scroll_offset);
         scroll_offset
     }
 }
@@ -293,9 +331,46 @@ pub struct VirtualListFrameState {
 pub struct ItemSizeLayout {
     items_sizes: Rc<Vec<Size<Pixels>>>,
     content_size: Size<Pixels>,
-    sizes: Vec<Pixels>,
-    origins: Vec<Pixels>,
+    sizes: Rc<[Pixels]>,
+    origins: Rc<[Pixels]>,
     last_layout_bounds: Bounds<Pixels>,
+}
+
+/// Translate the current offset between layouts of the same ordered rows.
+fn anchored_offset(
+    offset: Pixels,
+    previous: &ItemSizeLayout,
+    current: &ItemSizeLayout,
+    previous_viewport: Pixels,
+    current_viewport: Pixels,
+    axis: Axis,
+) -> Pixels {
+    let previous_end = (previous.content_size.along(axis) - previous_viewport).max(px(0.));
+    if -offset + px(0.5) >= previous_end {
+        return (current_viewport - current.content_size.along(axis)).min(px(0.));
+    }
+    reanchor_row(offset, previous, current)
+}
+
+fn reanchor_row(offset: Pixels, previous: &ItemSizeLayout, current: &ItemSizeLayout) -> Pixels {
+    if offset >= px(0.) || Rc::ptr_eq(&previous.origins, &current.origins) {
+        return offset;
+    }
+
+    let leading_edge = -offset;
+    let row = row_at_offset(&previous.origins, leading_edge);
+    let Some((&old_origin, &new_origin)) = previous.origins.get(row).zip(current.origins.get(row))
+    else {
+        return offset;
+    };
+    let inset = (leading_edge - old_origin).min(current.sizes[row]);
+    -(new_origin + inset)
+}
+
+fn row_at_offset(origins: &[Pixels], offset: Pixels) -> usize {
+    // Each row ends at the next row's origin. Skip zero-height rows at the edge.
+    let later_origins = origins.get(1..).unwrap_or_default();
+    later_origins.partition_point(|origin| *origin <= offset)
 }
 
 impl IntoElement for VirtualList {
@@ -386,7 +461,7 @@ impl Element for VirtualList {
                                         size + gap
                                     }
                                 })
-                                .collect::<Vec<_>>();
+                                .collect();
 
                             // Prepare each item's origin by axis
                             state.origins = state
@@ -404,7 +479,7 @@ impl Element for VirtualList {
                                         Some(y)
                                     }
                                 })
-                                .collect::<Vec<_>>();
+                                .collect();
 
                             state.content_size = if self.axis.is_horizontal() {
                                 Size {
@@ -547,47 +622,80 @@ impl Element for VirtualList {
                 ),
         );
 
-        // Update scroll_handle with the item bounds
-        let items_bounds = item_origins
-            .iter()
-            .enumerate()
-            .map(|(i, &origin)| {
-                let item_size = item_sizes[i];
-
-                Bounds {
-                    origin: match self.axis {
-                        Axis::Horizontal => point(content_bounds.left() + origin, px(0.)),
-                        Axis::Vertical => point(px(0.), content_bounds.top() + origin),
-                    },
-                    size: match self.axis {
-                        Axis::Horizontal => size(item_size, content_bounds.size.height),
-                        Axis::Vertical => size(content_bounds.size.width, item_size),
-                    },
-                }
-            })
-            .collect::<Vec<_>>();
-
         let axis = self.axis;
-
-        let mut scroll_offset = self.scroll_handle.offset();
-        {
-            // Scope the mutable borrow: item rendering below can re-enter the
-            // scroll handle (e.g. a chat panel auto-scrolling to bottom from a
-            // measure callback), which would panic on an active RefMut borrow.
-            let mut scroll_state = self.scroll_handle.state.borrow_mut();
-            scroll_state.axis = axis;
-            scroll_state.items_count = self.items_count;
-
-            if let Some(scroll_to_item) = scroll_state.deferred_scroll_to_item.take() {
-                scroll_offset = self.scroll_to_deferred_item(
-                    scroll_offset,
-                    &items_bounds,
-                    &content_bounds,
-                    scroll_to_item,
-                );
+        let viewport = content_bounds.size.along(axis);
+        let end = (viewport - layout.size_layout.content_size.along(axis)).min(px(0.));
+        let mut logical_offset = self.scroll_handle.offset();
+        let (visual, needs_frame) = {
+            let mut state = self.scroll_handle.state.borrow_mut();
+            state.axis = axis;
+            let previous = state.previous_layout.take();
+            if self.preserve_scroll_anchor {
+                state.previous_layout = Some((layout.size_layout.clone(), viewport));
             }
+
+            let mut snap = !self.smooth_scrolling;
+            let target = if let Some(animate) = state.scroll_to_end.take() {
+                snap |= !animate;
+                end
+            } else if let Some(request) = state.deferred_scroll_to_item.take() {
+                snap = true;
+                logical_offset = self.scroll_to_deferred_item(
+                    logical_offset,
+                    &layout.size_layout,
+                    &content_bounds,
+                    request,
+                );
+                logical_offset.along(axis)
+            } else if let Some((previous, previous_viewport)) = previous {
+                // Shift the visible position for layout corrections before easing
+                // toward any outstanding user scroll or new bottom position.
+                state.smooth_scroll.visual_offset = reanchor_row(
+                    state.smooth_scroll.current(),
+                    &previous,
+                    &layout.size_layout,
+                );
+                anchored_offset(
+                    logical_offset.along(axis),
+                    &previous,
+                    &layout.size_layout,
+                    previous_viewport,
+                    viewport,
+                    axis,
+                )
+            } else {
+                logical_offset.along(axis)
+            }
+            .clamp(end, px(0.));
+
+            match axis {
+                Axis::Horizontal => logical_offset.x = target,
+                Axis::Vertical => logical_offset.y = target,
+            }
+            if snap {
+                state.smooth_scroll.snap_to(target);
+            } else {
+                if !state.smooth_scroll.animating {
+                    state.smooth_scroll.target_offset = state.smooth_scroll.current();
+                }
+                state.smooth_scroll.set_target(target);
+                state.smooth_scroll.clamp(end, px(0.));
+            }
+            let needs_frame = state.smooth_scroll.update();
+            (state.smooth_scroll.current(), needs_frame)
+        };
+
+        if logical_offset != self.scroll_handle.offset() {
+            self.scroll_handle.base_handle.set_offset(logical_offset);
         }
-        scroll_offset = scroll_offset.min(&point(px(0.), px(0.)));
+        if needs_frame {
+            window.request_animation_frame();
+            cx.notify(window.current_view());
+        }
+        let scroll_offset = match axis {
+            Axis::Horizontal => point(visual, px(0.)),
+            Axis::Vertical => point(px(0.), visual),
+        };
 
         self.base.interactivity().prepaint(
             global_id,
@@ -598,89 +706,16 @@ impl Element for VirtualList {
             cx,
             |_style, _, hitbox, window, cx| {
                 if self.items_count > 0 {
-                    let min_scroll_offset = content_bounds.size.along(self.axis)
-                        - layout.size_layout.content_size.along(self.axis);
-
-                    // Do not trigger scrolling if the content is smaller than the container.
-                    if min_scroll_offset.as_f32() >= 0. {
-                        scroll_offset.x = px(0.);
-                        scroll_offset.y = px(0.);
-                    }
-
-                    let is_scrolled = !scroll_offset.along(self.axis).is_zero();
-                    if is_scrolled {
-                        match self.axis {
-                            Axis::Horizontal if scroll_offset.x < min_scroll_offset => {
-                                scroll_offset.x = min_scroll_offset;
-                            }
-                            Axis::Vertical if scroll_offset.y < min_scroll_offset => {
-                                scroll_offset.y = min_scroll_offset;
-                            }
-                            _ => {}
-                        }
-                    }
-
-                    let (first_visible_element_ix, last_visible_element_ix) = match self.axis {
-                        Axis::Horizontal => {
-                            let mut cumulative_size = px(0.);
-                            let mut first_visible_element_ix = 0;
-                            for (i, &size) in item_sizes.iter().enumerate() {
-                                cumulative_size += size;
-                                if cumulative_size > -(scroll_offset.x + paddings.left) {
-                                    first_visible_element_ix = i;
-                                    break;
-                                }
-                            }
-
-                            cumulative_size = px(0.);
-                            let mut last_visible_element_ix = 0;
-                            for (i, &size) in item_sizes.iter().enumerate() {
-                                cumulative_size += size;
-                                if cumulative_size > (-scroll_offset.x + content_bounds.size.width)
-                                {
-                                    last_visible_element_ix = i + 1;
-                                    break;
-                                }
-                            }
-                            if last_visible_element_ix == 0 {
-                                last_visible_element_ix = self.items_count;
-                            } else {
-                                last_visible_element_ix += 1;
-                            }
-                            (first_visible_element_ix, last_visible_element_ix)
-                        }
-                        Axis::Vertical => {
-                            let mut cumulative_size = px(0.);
-                            let mut first_visible_element_ix = 0;
-                            for (i, &size) in item_sizes.iter().enumerate() {
-                                cumulative_size += size;
-                                if cumulative_size > -(scroll_offset.y + paddings.top) {
-                                    first_visible_element_ix = i;
-                                    break;
-                                }
-                            }
-
-                            cumulative_size = px(0.);
-                            let mut last_visible_element_ix = 0;
-                            for (i, &size) in item_sizes.iter().enumerate() {
-                                cumulative_size += size;
-                                if cumulative_size > (-scroll_offset.y + content_bounds.size.height)
-                                {
-                                    last_visible_element_ix = i + 1;
-                                    break;
-                                }
-                            }
-                            if last_visible_element_ix == 0 {
-                                last_visible_element_ix = self.items_count;
-                            } else {
-                                last_visible_element_ix += 1;
-                            }
-                            (first_visible_element_ix, last_visible_element_ix)
-                        }
+                    let leading_padding = match axis {
+                        Axis::Horizontal => paddings.left,
+                        Axis::Vertical => paddings.top,
                     };
-
-                    let visible_range = first_visible_element_ix
-                        ..cmp::min(last_visible_element_ix, self.items_count);
+                    let leading_edge = -(visual + leading_padding);
+                    let trailing_edge = viewport - visual;
+                    let first = row_at_offset(item_origins, leading_edge);
+                    let last =
+                        (row_at_offset(item_origins, trailing_edge) + 2).min(self.items_count);
+                    let visible_range = first..last;
 
                     let items = (self.render_items)(visible_range.clone(), window, cx);
 
@@ -744,5 +779,71 @@ impl Element for VirtualList {
                 }
             },
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(heights: &[f32]) -> ItemSizeLayout {
+        let mut end = 0.;
+        let origins = heights
+            .iter()
+            .map(|height| {
+                let origin = px(end);
+                end += height;
+                origin
+            })
+            .collect();
+        ItemSizeLayout {
+            origins,
+            sizes: heights.iter().copied().map(px).collect(),
+            content_size: size(px(0.), px(end)),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn measured_rows_above_the_viewport_keep_the_same_visible_row_and_inset() {
+        let previous = rows(&[0., 40., 90., 200.]);
+        let current = rows(&[0., 115., 90., 200.]);
+        assert_eq!(
+            anchored_offset(
+                -px(60.),
+                &previous,
+                &current,
+                px(90.),
+                px(90.),
+                Axis::Vertical
+            ),
+            -px(135.)
+        );
+    }
+
+    #[test]
+    fn bottom_follow_uses_the_new_viewport_and_content_extents() {
+        let previous = rows(&[40., 200.]);
+        let current = rows(&[40., 280.]);
+        assert_eq!(
+            anchored_offset(
+                -px(140.),
+                &previous,
+                &current,
+                px(100.),
+                px(80.),
+                Axis::Vertical
+            ),
+            -px(240.)
+        );
+        // The visual position can stay anchored while it glides to the new end.
+        assert_eq!(reanchor_row(-px(140.), &previous, &current), -px(140.));
+    }
+
+    #[test]
+    fn row_lookup_handles_exact_boundaries_and_hidden_rows() {
+        let layout = rows(&[0., 20., 0., 40.]);
+        assert_eq!(row_at_offset(&layout.origins, px(0.)), 1);
+        assert_eq!(row_at_offset(&layout.origins, px(20.)), 3);
     }
 }
