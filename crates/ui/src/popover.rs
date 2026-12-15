@@ -253,13 +253,13 @@ impl<M: ManagedView> Element for Popover<M> {
         // This bypasses the normal layout system but is necessary until GPUI supports
         // propagating layout hints from child to parent more elegantly.
         if let Some(trigger_style) = self.trigger_style.clone() {
+            if let Some(width) = trigger_style.size.width {
+                style.size.width = width;
+            }
             if crate::is_full_width(&trigger_style) {
                 style.display = Display::Flex;
                 style.flex_grow = 1.0;
             } else {
-                if let Some(width) = trigger_style.size.width {
-                    style.size.width = width;
-                }
                 if let Some(display) = trigger_style.display {
                     style.display = display;
                 }

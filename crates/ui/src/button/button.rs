@@ -572,6 +572,9 @@ impl RenderOnce for Button {
             .child({
                 h_flex()
                     .id("label")
+                    .when(crate::is_full_width(&self.style), |this| {
+                        this.w_full().min_w_0()
+                    })
                     .items_center()
                     .justify_center()
                     .button_text_size(self.size)
