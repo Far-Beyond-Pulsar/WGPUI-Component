@@ -1,4 +1,5 @@
 mod blink_cursor;
+mod caret_hub;
 mod change;
 mod clear_button;
 mod cursor;
@@ -23,6 +24,7 @@ mod text_wrapper;
 mod virtual_editor_utils;
 
 pub(crate) use clear_button::*;
+pub use caret_hub::{CaretHub, CaretSource};
 pub use cursor::*;
 pub use editor_scrollbar::{EditorScrollbar, EditorScrollbarDrag, EditorScrollbarState};
 pub use line_cache::{CacheStats, CachedLineLayout, OptimizedLineCache};

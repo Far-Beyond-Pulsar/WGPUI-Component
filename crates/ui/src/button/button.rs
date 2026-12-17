@@ -445,6 +445,7 @@ impl StatefulInteractiveElement for Button {
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let style: ButtonVariant = self.variant;
+        let control_height = self.size.control_height() * window.scoped_rem_scale();
         let clickable = !(self.disabled || self.loading) && self.on_click.is_some();
         let normal_style = style.normal(self.outline, cx);
         let icon_size = match self.size {
@@ -483,10 +484,10 @@ impl RenderOnce for Button {
             .when(!style.no_padding(), |this| {
                 if self.label.is_none() && self.children.is_empty() {
                     // Icon Button
-                    this.size(self.size.control_height())
+                    this.size(control_height)
                 } else {
                     // Normal Button
-                    this.h(self.size.control_height())
+                    this.h(control_height)
                         .map(|this| match self.size {
                             Size::Size(size) => this.px(size * 0.2),
                             Size::XSmall => this.px_1(),

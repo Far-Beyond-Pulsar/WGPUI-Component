@@ -109,6 +109,8 @@ pub mod progress;
 pub mod radio;
 pub mod rating;
 pub mod replication; // Multi-user editing and state replication
+#[cfg(feature = "collab")]
+pub mod collab; // Multi-user editing: bind inputs to replicated state
 pub mod resizable;
 pub mod scroll;
 pub mod sidebar;

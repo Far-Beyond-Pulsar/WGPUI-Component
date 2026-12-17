@@ -354,6 +354,7 @@ impl RenderOnce for TextInput {
         };
 
         let font_size = window.text_style().font_size.to_pixels(window.rem_size());
+        let scale = window.scoped_rem_scale();
 
         let fixed_height = self.height.is_some();
         self.state.update(cx, |state, cx| {
@@ -368,7 +369,7 @@ impl RenderOnce for TextInput {
         let state = self.state.read(cx);
         let native_editor_scroll = state.uses_native_editor_scroll();
         let focused = state.focus_handle.is_focused(window);
-        let gap_x = match self.size {
+        let gap_x = scale * match self.size {
             Size::Small => px(4.),
             Size::Large => px(8.),
             _ => px(4.),
@@ -485,6 +486,11 @@ impl RenderOnce for TextInput {
             .input_px(self.size)
             .input_py(self.size)
             .input_h(self.size)
+            .when(scale != 1.0, |this| {
+                this.h(self.size.control_height() * scale)
+                    .px(self.size.input_px() * scale)
+                    .py(self.size.input_py() * scale)
+            })
             .cursor_text()
             .text_size(font_size)
             .items_center()

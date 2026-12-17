@@ -301,6 +301,14 @@ pub struct InputState {
     pub(in crate::input) selection_reversed: bool,
     /// The marked range is the temporary insert text on IME typing.
     pub(in crate::input) ime_marked_range: Option<Selection>,
+    /// Other people's carets in this text: (0xRRGGBB color, byte offset).
+    pub(in crate::input) remote_carets: Vec<(u32, usize)>,
+    /// The name this input has in a shared session (`CaretHub`).
+    pub(in crate::input) collab_field: Option<SharedString>,
+    /// Whether this input told the hub it has a caret (to take it back on blur).
+    pub(in crate::input) collab_published: std::cell::Cell<bool>,
+    /// Where each remote caret is drawn now (a short slide toward its offset).
+    pub(in crate::input) collab_glides: std::cell::RefCell<Vec<super::super::caret_hub::CaretGlide>>,
     pub(in crate::input) last_layout: Option<LastLayout>,
     pub(in crate::input) last_cursor: Option<usize>,
     /// The input container bounds
@@ -453,6 +461,10 @@ impl InputState {
             selected_word_range: None,
             selection_reversed: false,
             ime_marked_range: None,
+            remote_carets: Vec::new(),
+            collab_field: None,
+            collab_published: std::cell::Cell::new(false),
+            collab_glides: std::cell::RefCell::new(Vec::new()),
             input_bounds: Bounds::default(),
             selecting: false,
             disabled: false,
@@ -1007,6 +1019,28 @@ impl InputState {
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_handle.focus(window, cx);
     }
+    /// Name this input in a shared session: the others' carets in it are
+    /// drawn and this one's is shared while it has focus (`CaretHub`).
+    pub fn set_collab_field(&mut self, field: impl Into<SharedString>) {
+        self.collab_field = Some(field.into());
+    }
+
+    /// Show other people's carets in this text, each in its own color.
+    pub fn set_remote_carets(&mut self, carets: Vec<(u32, usize)>, cx: &mut Context<Self>) {
+        if self.remote_carets != carets {
+            self.remote_carets = carets;
+            cx.notify();
+        }
+    }
+
+    /// Move the cursor to a byte offset without taking focus (a remote edit moved
+    /// the text under it).
+    pub fn set_cursor_offset(&mut self, offset: usize, cx: &mut Context<Self>) {
+        let offset = offset.min(self.text.len());
+        self.move_to(offset, cx);
+        self.update_preferred_column();
+    }
+
     pub fn cursor(&self) -> usize {
         if let Some(ime_marked_range) = &self.ime_marked_range {
             return ime_marked_range.end;
