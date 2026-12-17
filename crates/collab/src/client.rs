@@ -21,6 +21,8 @@ pub enum ClientEvent {
     /// The authority has no such document, or removed us from it.
     DocUnavailable(DocumentId),
     ProtocolError(DecodeError),
+    /// The answer to a [`Client::ping`], with the timestamp it carried.
+    Pong(u64),
     Doc(DocumentId, DocEvent),
 }
 
@@ -210,7 +212,7 @@ impl Client {
             }
             Frame::Bye { .. } => self.disconnect(),
             Frame::Ping { t } => self.out.push(Frame::Pong { t }),
-            Frame::Pong { .. } => {}
+            Frame::Pong { t } => self.events.push(ClientEvent::Pong(t)),
             Frame::RoleChanged { role } => {
                 if let Some(r) = Role::from_u8(role) {
                     self.role = r;
@@ -235,7 +237,8 @@ impl Client {
                     | Frame::LeaseFree { doc, .. }
                     | Frame::Digest { doc, .. }
                     | Frame::Presence { doc, .. }
-                    | Frame::Preview { doc, .. } => doc.clone(),
+                    | Frame::Preview { doc, .. }
+                    | Frame::Pose { doc, .. } => doc.clone(),
                     _ => return,
                 };
                 if let Some(d) = self.docs.get_mut(&id) {
@@ -254,6 +257,13 @@ impl Client {
             }
         }
         frames.into_iter().map(|f| (f.lane(), f.to_bytes())).collect()
+    }
+
+    /// Ask the authority to echo `t` (microseconds on the caller's clock).
+    pub fn ping(&mut self, t: u64) {
+        if self.link == Link::Up {
+            self.out.push(Frame::Ping { t });
+        }
     }
 
     pub fn tick(&mut self, now: u64) {

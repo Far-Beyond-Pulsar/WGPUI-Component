@@ -37,6 +37,10 @@ pub struct Limits {
     pub max_log: usize,
     /// Largest presence payload, bytes.
     pub max_presence: usize,
+    /// Largest pose sample payload, bytes.
+    pub max_pose: usize,
+    /// Pose samples per second per peer.
+    pub poses_per_second: u32,
     /// Presence updates per second per peer.
     pub presence_per_second: u32,
     /// Lease lifetime without renewal, milliseconds.
@@ -70,6 +74,8 @@ impl Default for Limits {
             max_objects: 1_000_000,
             max_log: 8192,
             max_presence: 2048,
+            max_pose: 16 * 1024,
+            poses_per_second: 240,
             presence_per_second: 120,
             lease_ttl_ms: 10_000,
             presence_ttl_ms: 5_000,

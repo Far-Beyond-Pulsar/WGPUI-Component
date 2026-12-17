@@ -61,6 +61,8 @@ pub enum DocEvent {
     LeaseChanged(FieldKey),
     PresenceChanged(u32),
     PreviewChanged(FieldKey),
+    /// A pose sample from another participant (lossy, newest wins).
+    Pose { from: u32, ts: u64, data: Vec<u8> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,6 +151,8 @@ pub struct DocReplica<A: DocumentAdapter> {
     previews: HashMap<FieldKey, (u32, Value, u64)>,
     /// The newest presence the application wants shared (latest wins).
     queued_presence: Option<Presence>,
+    pose_seen: BTreeMap<u32, u64>,
+    pose_counter: u64,
     pacer: crate::presence::PresencePacer,
     presence_counter: u64,
     last_preview: u64,
@@ -180,6 +184,8 @@ impl<A: DocumentAdapter> DocReplica<A> {
             previews: HashMap::new(),
             queued_presence: None,
             pacer: crate::presence::PresencePacer::default(),
+            pose_seen: BTreeMap::new(),
+            pose_counter: 0,
             presence_counter: 0,
             last_preview: 0,
             now: 0,
@@ -496,6 +502,16 @@ impl<A: DocumentAdapter> DocReplica<A> {
 
     // ---- presence and previews --------------------------------------------
 
+    /// Send a pose sample now (lossy; dropped unless live).
+    pub fn send_pose(&mut self, ts: u64, data: Vec<u8>) {
+        if self.state != State::Live {
+            return;
+        }
+        let Some(me) = self.me else { return };
+        self.pose_counter += 1;
+        self.out.push(Frame::Pose { doc: self.id.clone(), from: me.id.0, counter: self.pose_counter, ts, data });
+    }
+
     pub fn set_presence(&mut self, p: Presence) {
         self.queued_presence = Some(p);
     }
@@ -711,6 +727,16 @@ impl<A: DocumentAdapter> DocReplica<A> {
                     self.presences.insert(from, (counter, p, self.now));
                     self.ev(DocEvent::PresenceChanged(from));
                 }
+            }
+            Frame::Pose { from, counter, ts, data, .. } => {
+                if Some(from) == self.me.map(|m| m.id.0) || self.state != State::Live {
+                    return;
+                }
+                if self.pose_seen.get(&from).is_some_and(|c| counter <= *c) {
+                    return; // an older sample arrived late
+                }
+                self.pose_seen.insert(from, counter);
+                self.ev(DocEvent::Pose { from, ts, data });
             }
             Frame::Preview { from, key, value, .. } => {
                 #[allow(clippy::collapsible_match)]

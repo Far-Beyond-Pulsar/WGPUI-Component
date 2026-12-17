@@ -128,11 +128,11 @@ impl Channel {
     pub const ALL: [Channel; 4] = [Channel::View, Channel::Caret, Channel::Selection, Channel::Meta];
 
     /// Least time between two sends of this channel, milliseconds: the camera
-    /// at about 30 Hz, a caret at about 60 Hz, a selection as soon as the
+    /// at about 60 Hz, a caret at about 60 Hz, a selection as soon as the
     /// peer's overall budget allows.
     pub const fn gap_ms(self) -> u64 {
         match self {
-            Channel::View => 33,
+            Channel::View => 16,
             Channel::Caret => 16,
             Channel::Selection | Channel::Meta => 0,
         }

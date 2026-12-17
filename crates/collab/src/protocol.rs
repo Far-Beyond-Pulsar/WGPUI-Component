@@ -75,6 +75,10 @@ pub enum Frame {
     Digest { doc: DocumentId, seq: u64, hash: u64 },
     Presence { doc: DocumentId, from: u32, counter: u64, data: Vec<u8> },
     Preview { doc: DocumentId, from: u32, key: FieldKey, value: Value },
+    /// A state sample of fast-moving objects (a drag): lossy, the newest wins.
+    /// `ts` is the sender's clock in microseconds; `data` is the adapter's own
+    /// payload, opaque here. Never durable: the committed edit is an op.
+    Pose { doc: DocumentId, from: u32, counter: u64, ts: u64, data: Vec<u8> },
     RoleChanged { role: u8 },
     Leave { doc: DocumentId },
     Ping { t: u64 },
@@ -84,7 +88,7 @@ pub enum Frame {
 impl Frame {
     pub fn lane(&self) -> Lane {
         match self {
-            Frame::Presence { .. } | Frame::Preview { .. } => Lane::Lossy,
+            Frame::Presence { .. } | Frame::Preview { .. } | Frame::Pose { .. } => Lane::Lossy,
             _ => Lane::Reliable,
         }
     }
@@ -114,6 +118,7 @@ impl Frame {
             Frame::Leave { .. } => 21,
             Frame::Ping { .. } => 22,
             Frame::Pong { .. } => 23,
+            Frame::Pose { .. } => 24,
         }
     }
 
@@ -227,6 +232,13 @@ impl Frame {
                 key.encode(&mut w);
                 value.encode(&mut w);
             }
+            Frame::Pose { doc, from, counter, ts, data } => {
+                doc.encode(&mut w);
+                w.u32(*from);
+                w.u64(*counter);
+                w.u64(*ts);
+                w.bytes(data);
+            }
             Frame::RoleChanged { role } => w.u8(*role),
             Frame::Ping { t } | Frame::Pong { t } => w.u64(*t),
         }
@@ -332,6 +344,13 @@ impl Frame {
             21 => Frame::Leave { doc: DocumentId::decode(&mut r)? },
             22 => Frame::Ping { t: r.u64()? },
             23 => Frame::Pong { t: r.u64()? },
+            24 => Frame::Pose {
+                doc: DocumentId::decode(&mut r)?,
+                from: r.u32()?,
+                counter: r.u64()?,
+                ts: r.u64()?,
+                data: r.bytes(limits.max_pose, "pose")?.to_vec(),
+            },
             tag => return Err(DecodeError::BadTag { what: "frame", tag }),
         };
         r.finish()?;

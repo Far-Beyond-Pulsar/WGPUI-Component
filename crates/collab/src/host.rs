@@ -87,6 +87,7 @@ struct Peer {
     conn: Option<ConnId>,
     ops: Bucket,
     pres: Bucket,
+    pose: Bucket,
     gone_at: Option<u64>,
 }
 
@@ -417,7 +418,19 @@ impl<A: DocumentAdapter> ErasedDoc for DocAuth<A> {
     }
 }
 
-/// The session authority.
+/// Most pose samples held for the host's application before the oldest go.
+pub const MAX_POSES_QUEUED: usize = 1024;
+
+/// A pose sample a guest sent.
+#[derive(Clone, Debug)]
+pub struct PoseIn {
+    pub doc: DocumentId,
+    pub from: u32,
+    pub ts: u64,
+    pub data: Vec<u8>,
+}
+
+/// One document's authority.
 pub struct Host {
     cfg: HostConfig,
     authn: Box<dyn Authenticator>,
@@ -427,6 +440,8 @@ pub struct Host {
     next_pid: u32,
     presences: BTreeMap<(DocumentId, u32), crate::presence::Presence>,
     host_presence_counter: u64,
+    pose_counter: u64,
+    poses: VecDeque<PoseIn>,
     rng: u64,
     metrics: HostMetrics,
 }
@@ -452,6 +467,8 @@ impl Host {
             next_pid: 1,
             presences: BTreeMap::new(),
             host_presence_counter: 0,
+            pose_counter: 0,
+            poses: VecDeque::new(),
             rng,
             metrics: HostMetrics::default(),
         }
@@ -662,6 +679,7 @@ impl Host {
                         conn: Some(conn),
                         ops: Bucket::new(lim.op_burst, now),
                         pres: Bucket::new(lim.presence_per_second, now),
+                        pose: Bucket::new(lim.poses_per_second, now),
                         gone_at: None,
                     },
                 );
@@ -757,6 +775,22 @@ impl Host {
                     }
                 }
             }
+            Frame::Pose { doc, counter, ts, data, .. } => {
+                let allowed = self.peers.get_mut(&pid).is_some_and(|p| p.pose.take(now, lim.poses_per_second, lim.poses_per_second));
+                if allowed && role >= Role::Editor && !data.is_empty() {
+                    if let Some(d) = self.docs.get(&doc) {
+                        if d.is_member(pid) {
+                            if self.poses.len() >= MAX_POSES_QUEUED {
+                                self.poses.pop_front();
+                            }
+                            // Not relayed as is: the application re-encodes it for each peer
+                            // against that peer's own acknowledged baseline.
+                            let _ = counter;
+                            self.poses.push_back(PoseIn { doc: doc.clone(), from: pid, ts, data });
+                        }
+                    }
+                }
+            }
             Frame::Preview { doc, key, value, .. } => {
                 let allowed = self.peers.get_mut(&pid).is_some_and(|p| p.pres.take(now, lim.presence_per_second, lim.presence_per_second));
                 if allowed && role >= Role::Editor && key.field != OBJECT_FIELD {
@@ -830,6 +864,23 @@ impl Host {
         let mut ob = Outbox::new();
         d.broadcast_all(Frame::Presence { doc: doc.clone(), from: 0, counter: self.host_presence_counter, data: p.to_bytes() }, &mut ob);
         self.finish(ob)
+    }
+
+    /// Pose samples that guests sent since the last call (the host's own
+    /// application shows them; they were relayed to the other guests already).
+    pub fn take_poses(&mut self) -> Vec<PoseIn> {
+        self.poses.drain(..).collect()
+    }
+
+    /// Send a pose sample to one member of `doc` (the host's own, or one it
+    /// re-encoded for that peer). `from` 0 is the host.
+    pub fn send_pose_to(&mut self, doc: &DocumentId, pid: u32, ts: u64, data: Vec<u8>) -> Vec<Out> {
+        let Some(d) = self.docs.get(doc) else { return Vec::new() };
+        if !d.is_member(pid) {
+            return Vec::new();
+        }
+        self.pose_counter += 1;
+        self.finish(vec![(pid, Frame::Pose { doc: doc.clone(), from: 0, counter: self.pose_counter, ts, data })])
     }
 
     /// Change a participant's role; they are told.

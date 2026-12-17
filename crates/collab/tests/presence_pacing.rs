@@ -33,7 +33,7 @@ fn pacer_first_presence_goes_out_at_once() {
 }
 
 #[test]
-fn pacer_camera_is_limited_to_about_30_hz_and_the_newest_wins() {
+fn pacer_camera_is_limited_to_about_60_hz_and_the_newest_wins() {
     let mut p = PresencePacer::default();
     let mut sent = 0;
     let mut last = base();
@@ -45,7 +45,7 @@ fn pacer_camera_is_limited_to_about_30_hz_and_the_newest_wins() {
             assert!(s.pointer.is_some());
         }
     }
-    assert!((29..=31).contains(&sent), "{sent} camera frames in a second");
+    assert!((58..=63).contains(&sent), "{sent} camera frames in a second");
     // Latest wins: once the gap passes the very newest pose goes out.
     last.pointer = Some([9999.0, 0.0, 0.0]);
     let s = p.next(&last, 1100, 8, 100_000).unwrap();
@@ -63,10 +63,10 @@ fn pacer_a_caret_is_not_held_back_by_a_busy_camera() {
     latest.pointer = Some([2.0, 0.0, 0.0]);
     latest.focus = Some(FieldKey { obj: oid(1), field: 7 });
     latest.caret = Some((3, 3));
-    // 5 ms later: inside the camera's 33 ms gap and the caret's too (it is new
+    // 5 ms later: inside the camera's 16 ms gap and the floor (it is new
     // but its first send was at 0), so the floor and gaps hold.
     assert_eq!(p.next(&latest, 45, 8, 100_000), None);
-    let s = p.next(&latest, 56, 8, 100_000).unwrap();
+    let s = p.next(&latest, 53, 8, 100_000).unwrap();
     assert_eq!(s.caret, Some((3, 3)), "the caret goes at its own 16 ms gap");
     assert_eq!(s.pointer, Some([1.0, 0.0, 0.0]), "the camera keeps the value the others hold until its gap passes");
     let s2 = p.next(&latest, 74, 8, 100_000).unwrap();
@@ -103,7 +103,7 @@ fn pacer_floor_bounds_the_frame_rate_and_keepalive_repeats_when_idle() {
 // ---- through the simulated network ----------------------------------------
 
 #[test]
-fn camera_flows_at_about_30_hz_and_arrives_within_the_gap_plus_the_link() {
+fn camera_flows_at_about_60_hz_and_arrives_within_the_gap_plus_the_link() {
     let mut sim = session(2, 301, fixed(10));
     settle(&mut sim);
     events(&mut sim, 1);
@@ -119,9 +119,9 @@ fn camera_flows_at_about_30_hz_and_arrives_within_the_gap_plus_the_link() {
         let got = seen(&sim, 1, p0).and_then(|p| p.pointer).map(|p| p[0] as u64).unwrap_or(0);
         worst = worst.max(t.saturating_sub(got));
     }
-    assert!((28..=34).contains(&changes), "{changes} camera updates in a second");
-    // 33 ms between sends plus two 10 ms hops (guest to authority to guest).
-    assert!(worst <= 56, "the camera showed {worst} ms old at worst");
+    assert!((56..=66).contains(&changes), "{changes} camera updates in a second");
+    // 16 ms between sends plus two 10 ms hops (guest to authority to guest).
+    assert!(worst <= 40, "the camera showed {worst} ms old at worst");
 }
 
 #[test]
@@ -186,11 +186,11 @@ fn presence_stays_small_and_inside_the_authoritys_budget() {
     let frame = Frame::Presence { doc: doc_id(), from: 3, counter: 1_000_000, data: p.to_bytes() };
     let bytes = frame.to_bytes().len();
     assert!(bytes <= 200, "{bytes} bytes");
-    // Camera 30 Hz + caret 60 Hz + a selection per second, from one peer
+    // Camera 60 Hz + caret 60 Hz + a selection per second, from one peer
     // (the worst typing case): frames per second against the host's budget.
     let lim = Limits::default();
     assert!(30 + 60 + 4 < lim.presence_per_second);
-    println!("presence frame {bytes} bytes; camera only at 30 Hz = {} B/s", bytes * 30);
+    println!("presence frame {bytes} bytes; camera only at 60 Hz = {} B/s", bytes * 60);
 }
 
 #[test]

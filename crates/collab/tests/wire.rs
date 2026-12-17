@@ -835,7 +835,7 @@ fn bad_state_op_tags() {
 
 #[test]
 fn bad_frame_tags_and_magic() {
-    for tag in [0u8, 24, 25, 128, 255] {
+    for tag in [0u8, 25, 26, 128, 255] {
         let mut w = hdr(tag);
         w.raw(&[0; 32]);
         assert_eq!(dec_frame(&w.finish()), Err(DecodeError::BadTag { what: "frame", tag }));
@@ -1167,4 +1167,11 @@ fn default_limits_are_the_documented_production_values() {
     assert!(l.snapshot_chunk + 128 < l.max_frame);
     // A maximal presence payload fits in a frame too.
     assert!(l.max_presence + 128 < l.max_frame);
+}
+
+#[test]
+fn a_pose_frame_round_trips_and_rides_the_lossy_lane() {
+    let f = Frame::Pose { doc: doc(), from: 3, counter: 77, ts: 123_456, data: vec![1, 2, 3, 4, 5] };
+    assert_eq!(f.lane(), Lane::Lossy);
+    assert_eq!(dec_frame(&f.to_bytes()), Ok(f));
 }
