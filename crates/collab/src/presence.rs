@@ -8,6 +8,9 @@ use crate::ids::{FieldKey, ObjectId};
 /// Most objects one presence update may list as selected.
 pub const MAX_SELECTION: usize = 64;
 
+/// Most bytes of a participant's name.
+pub const MAX_NAME: usize = 96;
+
 /// A participant's transient state in one document.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Presence {
@@ -25,6 +28,8 @@ pub struct Presence {
     pub active: bool,
     /// Where the participant's view looks from `pointer`: yaw and pitch, radians.
     pub look: Option<[f32; 2]>,
+    /// What the others call this participant; empty when not said.
+    pub name: String,
 }
 
 impl Wire for Presence {
@@ -68,6 +73,11 @@ impl Wire for Presence {
             }
             None => w.bool(false),
         }
+        let mut end = self.name.len().min(MAX_NAME);
+        while !self.name.is_char_boundary(end) {
+            end -= 1;
+        }
+        w.str(&self.name[..end]);
     }
 
     fn decode(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
@@ -104,7 +114,8 @@ impl Wire for Presence {
         } else {
             None
         };
-        Ok(Presence { color, pointer, selection, focus, caret, active, look })
+        let name = r.string(MAX_NAME, "name")?;
+        Ok(Presence { color, pointer, selection, focus, caret, active, look, name })
     }
 }
 

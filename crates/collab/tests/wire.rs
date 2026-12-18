@@ -101,6 +101,7 @@ fn all_presence() -> Vec<Presence> {
             caret: Some((3, 9)),
             active: true,
             look: Some([-1.5, 0.25]),
+            name: "Ana".to_string(),
         },
         Presence { pointer: Some([-0.0, f32::MIN_POSITIVE, f32::MAX]), ..Default::default() },
         Presence { selection: (0..64).map(|i| oid(1, i)).collect(), ..Default::default() },
@@ -887,9 +888,9 @@ fn bad_bool_tags_in_frames_and_presence() {
     // Presence flags: pointer, focus, caret, active.
     let good = Presence { pointer: Some([1.0, 2.0, 3.0]), selection: vec![oid(1, 1)], focus: Some(key()), caret: Some((1, 2)), active: true, ..Default::default() }.to_bytes();
     let n = good.len();
-    // active is the last byte; caret flag is 9 bytes before the end.
+    // active is the last byte before the name; caret flag is 9 bytes before it.
     let mut m = good.clone();
-    m[n - 1] = 2;
+    m[n - 1 - 4] = 2; // the empty name follows it
     assert_eq!(Presence::from_bytes(&m, lim()), Err(DecodeError::BadTag { what: "bool", tag: 2 }));
     let mut m = good.clone();
     m[4] = 2; // pointer flag follows the u32 color

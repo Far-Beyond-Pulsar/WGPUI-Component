@@ -125,3 +125,21 @@ fn unreliable_lane_never_corrupts_documents() {
     settle(&mut sim);
     assert_converged(&sim);
 }
+
+/// The authority's presence is set once and not moved again (an editor camera
+/// standing still): members keep seeing it past the expiry time, and one who
+/// joins later is told.
+#[test]
+fn an_idle_authority_stays_visible_to_early_and_late_members() {
+    let mut sim = session(1, 7, calm());
+    let limits = Limits::default();
+    sim.run(100);
+    sim.host.set_local_presence(&doc_id(), &Presence { active: true, ..Default::default() });
+    sim.run(limits.presence_ttl_ms * 3);
+    assert!(replica(&sim, 0).presences().any(|(p, _)| p == 0), "expired while idle");
+
+    let late = sim.add_client(client("Late", limits));
+    sim.connect(late);
+    sim.run(500);
+    assert!(replica(&sim, late).presences().any(|(p, _)| p == 0), "not told on joining");
+}

@@ -182,6 +182,7 @@ fn presence_stays_small_and_inside_the_authoritys_budget() {
         caret: Some((12, 12)),
         active: true,
         look: Some([1.0, -0.2]),
+        ..Default::default()
     };
     let frame = Frame::Presence { doc: doc_id(), from: 3, counter: 1_000_000, data: p.to_bytes() };
     let bytes = frame.to_bytes().len();

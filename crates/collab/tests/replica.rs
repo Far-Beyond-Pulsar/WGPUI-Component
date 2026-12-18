@@ -1557,6 +1557,7 @@ fn selection_focus_caret_and_pointer_round_trip() {
         caret: Some((2, 5)),
         active: true,
         look: Some([0.5, -0.25]),
+        name: "Ana".to_string(),
     };
     rep_mut(&mut sim, 0).set_presence(p.clone());
     sim.run(100);

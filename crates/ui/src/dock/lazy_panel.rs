@@ -178,6 +178,25 @@ impl LazyPanel {
         cx.notify();
     }
 
+    /// Drop the live panel so that it is built again from its file when next
+    /// shown. `false` when it holds unsaved changes or cannot be rebuilt.
+    pub fn reload(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(inner) = self.inner.clone() else {
+            // Not built: it will read the file when it is.
+            return true;
+        };
+        let state = inner.dump(cx);
+        if inner.tab_unsaved(cx) || (state.file().is_none() && state.restore_key().is_none()) {
+            return false;
+        }
+        self.state = state;
+        self.inner = None;
+        self.life = TabLife::Sleeping;
+        self.failed = false;
+        cx.notify();
+        true
+    }
+
     fn request_wake(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.life = TabLife::Waking;
         let this = cx.entity().downgrade();

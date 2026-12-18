@@ -668,6 +668,10 @@ impl InputState {
     }
 
     pub(in crate::input) fn undo(&mut self, _: &Undo, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(feature = "collab")]
+        if self.shared_undo(false, cx) {
+            return;
+        }
         self.history.ignore = true;
         if let Some(changes) = self.history.undo() {
             for change in changes {
@@ -679,6 +683,10 @@ impl InputState {
     }
 
     pub(in crate::input) fn redo(&mut self, _: &Redo, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(feature = "collab")]
+        if self.shared_undo(true, cx) {
+            return;
+        }
         self.history.ignore = true;
         if let Some(changes) = self.history.redo() {
             for change in changes {
@@ -707,6 +715,14 @@ impl InputState {
         self.blink_cursor.update(cx, |cursor, cx| {
             cursor.stop(cx);
         });
+        // Tell the others now: this input may not be painted again.
+        #[cfg(feature = "collab")]
+        self.shared_blur(cx);
+        if let Some(field) = self.collab_field.as_ref().filter(|_| self.collab_published.replace(false)) {
+            if let Some(hub) = cx.try_global::<crate::input::CaretHub>() {
+                hub.0.set_local_selection(field, None);
+            }
+        }
         Root::update(window, cx, |root, _, _| {
             root.focused_input = None;
         });

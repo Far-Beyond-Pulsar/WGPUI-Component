@@ -11,6 +11,7 @@ extern crate self as collab;
 pub mod client;
 pub mod codec;
 pub mod doc;
+pub mod document;
 pub mod host;
 pub mod ids;
 pub mod limits;
@@ -18,6 +19,8 @@ pub mod presence;
 pub mod protocol;
 pub mod replica;
 pub mod schema;
+#[cfg(feature = "text")]
+pub mod share;
 pub mod statedoc;
 pub mod testkit;
 #[cfg(feature = "text")]
@@ -26,6 +29,7 @@ pub mod value;
 
 pub use client::{Client, ClientEvent};
 pub use codec::{DecodeError, Reader, Wire, Writer};
+pub use document::{CollabDocument, DocumentRegistry, FieldRef, Sharing};
 pub use doc::{Actor, DocumentAdapter, Origin, Reject, RejectCode, Touch};
 pub use host::{Authenticator, ConnId, Host, HostConfig, OpenAuth, Out};
 pub use ids::{DocumentId, FieldKey, IdError, ObjectId, ParticipantId};

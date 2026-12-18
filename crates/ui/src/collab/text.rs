@@ -12,6 +12,8 @@ struct Bound {
     window: AnyWindowHandle,
     input: WeakEntity<InputState>,
     _sub: Subscription,
+    _caret: Subscription,
+    focused: bool,
 }
 
 /// One participant's session over one shared text document, bound to one
@@ -163,7 +165,40 @@ impl TextHub {
         }
         cx.emit(HubEvent::Status);
         self.pull(cx);
+        self.show_peers(cx);
         cx.notify();
+    }
+
+    /// Draw the others' carets and selections in the bound input.
+    fn show_peers(&self, cx: &mut Context<Self>) {
+        let Some(input) = self.bound.as_ref().and_then(|b| b.input.upgrade()) else { return };
+        let me = self.client.participant();
+        let peers = self.client.doc::<TextDoc>(&self.doc).map_or_else(Vec::new, |r| {
+            r.presences()
+                .filter(|(p, _)| Some(*p) != me)
+                .filter_map(|(p, pr)| super::hub::remote_caret(p, pr))
+                .collect()
+        });
+        input.update(cx, |i, cx| i.set_remote_peers(peers, cx));
+    }
+
+    /// Share the caret as it moves (the replica paces what goes out).
+    fn share_caret(&mut self, input: &Entity<InputState>, cx: &mut Context<Self>) {
+        if !self.bound.as_ref().is_some_and(|b| b.focused) {
+            return;
+        }
+        let (anchor, head) = input.read(cx).selection();
+        let presence = Presence {
+            color: self.color,
+            focus: Some(TEXT_KEY),
+            caret: Some((anchor as u32, head as u32)),
+            active: true,
+            ..Default::default()
+        };
+        if let Some(rep) = self.client.doc_mut::<TextDoc>(&self.doc) {
+            rep.set_presence(presence);
+        }
+        self.flush();
     }
 
     // ---- the input -------------------------------------------------------------
@@ -171,7 +206,14 @@ impl TextHub {
     /// Bind the (multi-line) input. The text shown becomes the document's.
     pub fn bind(&mut self, input: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
         let sub = cx.subscribe_in(input, window, |hub, _i, ev: &InputEvent, window, cx| hub.on_input(ev, window, cx));
-        self.bound = Some(Bound { window: window.window_handle(), input: input.downgrade(), _sub: sub });
+        let caret = cx.observe(input, |hub, input, cx| hub.share_caret(&input, cx));
+        self.bound = Some(Bound {
+            window: window.window_handle(),
+            input: input.downgrade(),
+            _sub: sub,
+            _caret: caret,
+            focused: false,
+        });
         let text = self.text();
         input.update(cx, |i, cx| i.set_value_silent(text, window, cx));
     }
@@ -184,6 +226,9 @@ impl TextHub {
         };
         match ev {
             InputEvent::Focus | InputEvent::Blur => {
+                if let Some(b) = self.bound.as_mut() {
+                    b.focused = matches!(ev, InputEvent::Focus);
+                }
                 let focus = matches!(ev, InputEvent::Focus).then_some(TEXT_KEY);
                 let caret = focus.map(|_| (cursor as u32, cursor as u32));
                 if let Some(rep) = self.client.doc_mut::<TextDoc>(&self.doc) {

@@ -6,7 +6,7 @@ use ::collab::{
 };
 use gpui::{AnyWindowHandle, Context, EventEmitter, Subscription, Window, Entity, WeakEntity};
 
-use crate::input::{InputEvent, InputState};
+use crate::input::{InputEvent, InputState, RemoteCaret};
 
 /// Where a hub's bytes go. A socket, a channel, a test queue.
 pub trait Link: 'static {
@@ -47,6 +47,8 @@ struct Binding {
     window: AnyWindowHandle,
     input: WeakEntity<InputState>,
     _sub: Subscription,
+    _caret: Subscription,
+    focused: bool,
 }
 
 /// Owns one participant's session over one state document and binds inputs
@@ -247,6 +249,7 @@ impl CollabHub {
         let sub = cx.subscribe_in(input, window, move |hub, _input, ev: &InputEvent, window, cx| {
             hub.on_input(key, ev, window, cx);
         });
+        let caret = cx.observe(input, move |hub, input, cx| hub.share_caret(key, &input, cx));
         self.bindings.push(Binding {
             key,
             kind,
@@ -255,6 +258,8 @@ impl CollabHub {
             window: window.window_handle(),
             input: input.downgrade(),
             _sub: sub,
+            _caret: caret,
+            focused: false,
         });
         if let Some(v) = self.document().field(key.obj, key.field).cloned() {
             let text = to_text(&v);
@@ -271,6 +276,11 @@ impl CollabHub {
     fn on_input(&mut self, key: FieldKey, ev: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(idx) = self.bindings.iter().position(|b| b.key == key) else { return };
         let (kind, mode, merge) = (self.bindings[idx].kind, self.bindings[idx].mode, self.bindings[idx].merge);
+        match ev {
+            InputEvent::Focus => self.bindings[idx].focused = true,
+            InputEvent::Blur => self.bindings[idx].focused = false,
+            _ => {}
+        }
         let now = self.now();
         match ev {
             InputEvent::Focus => {
@@ -350,6 +360,40 @@ impl CollabHub {
             });
         }
         self.bindings.retain(|b| b.input.upgrade().is_some());
+        self.show_peers(cx);
+    }
+
+    /// Draw the others' carets in every bound input.
+    fn show_peers(&self, cx: &mut Context<Self>) {
+        let me = self.client.participant();
+        for b in &self.bindings {
+            let Some(input) = b.input.upgrade() else { continue };
+            let peers = self.client.doc::<StateDoc>(&self.doc).map_or_else(Vec::new, |r| {
+                r.presences()
+                    .filter(|(p, pr)| Some(*p) != me && pr.focus == Some(b.key))
+                    .filter_map(|(p, pr)| remote_caret(p, pr))
+                    .collect()
+            });
+            input.update(cx, |i, cx| i.set_remote_peers(peers, cx));
+        }
+    }
+
+    fn share_caret(&mut self, key: FieldKey, input: &Entity<InputState>, cx: &mut Context<Self>) {
+        if !self.bindings.iter().any(|b| b.key == key && b.focused) {
+            return;
+        }
+        let (anchor, head) = input.read(cx).selection();
+        let presence = Presence {
+            color: self.color,
+            focus: Some(key),
+            caret: Some((anchor as u32, head as u32)),
+            active: true,
+            ..Default::default()
+        };
+        if let Some(rep) = self.client.doc_mut::<StateDoc>(&self.doc) {
+            rep.set_presence(presence);
+        }
+        self.flush();
     }
 
     // ---- presence --------------------------------------------------------------
@@ -372,6 +416,18 @@ impl CollabHub {
     pub fn lease_holder(&self, key: FieldKey) -> Option<u32> {
         self.client.doc::<StateDoc>(&self.doc).and_then(|r| r.lease_holder(&key))
     }
+}
+
+/// Another participant's caret as an input draws it. The authority names no
+/// one in this session kind, so they are numbered.
+pub(crate) fn remote_caret(who: u32, presence: &Presence) -> Option<RemoteCaret> {
+    let (anchor, head) = presence.caret?;
+    Some(RemoteCaret {
+        color: presence.color,
+        name: format!("Participant {who}").into(),
+        anchor: anchor as usize,
+        head: head as usize,
+    })
 }
 
 fn describe(e: &LocalError) -> String {

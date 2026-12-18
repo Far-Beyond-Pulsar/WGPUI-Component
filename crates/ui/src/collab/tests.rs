@@ -608,6 +608,23 @@ mod text {
     }
 
     #[gpui::test]
+    fn the_other_users_selection_reaches_a_hub_bound_input_as_it_moves(cx: &mut TestAppContext) {
+        let mut net = TNet::new(cx, 2);
+        net.type_all(cx, 0, "hello world");
+        net.pump(cx);
+        let (mine, theirs) = (net.users[0].input.clone(), net.users[1].input.clone());
+        cx.update(|cx| mine.update(cx, |_, cx| cx.emit(crate::input::InputEvent::Focus)));
+        cx.update(|cx| mine.update(cx, |i, cx| i.set_cursor_offset(5, cx)));
+        net.pump(cx);
+        let seen = cx.update(|cx| theirs.read(cx).test_remote_peers());
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        assert_eq!((seen[0].anchor, seen[0].head), (5, 5));
+        cx.update(|cx| mine.update(cx, |_, cx| cx.emit(crate::input::InputEvent::Blur)));
+        net.pump(cx);
+        assert!(cx.update(|cx| theirs.read(cx).test_remote_peers()).is_empty());
+    }
+
+    #[gpui::test]
     fn deleting_all_text_and_retyping_converges(cx: &mut TestAppContext) {
         let mut net = TNet::new(cx, 2);
         net.type_all(cx, 0, "one two three");

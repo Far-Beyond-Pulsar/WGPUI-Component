@@ -142,7 +142,7 @@ impl TextDoc {
     }
 }
 
-fn fresh_peer_id() -> u64 {
+pub(crate) fn fresh_peer_id() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(1);
     let t = std::time::SystemTime::now()

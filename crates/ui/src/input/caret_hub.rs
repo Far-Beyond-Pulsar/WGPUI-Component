@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use gpui::Global;
+use gpui::{Global, SharedString};
 
 /// What the app knows about the others' carets.
 pub trait CaretSource: Send + Sync {
@@ -16,6 +16,31 @@ pub trait CaretSource: Send + Sync {
     fn carets(&self, field: &str) -> Vec<(u32, usize)>;
     /// This participant's caret in `field` (`None` when it left the field).
     fn set_local(&self, field: &str, caret: Option<usize>);
+
+    /// The others in `field` with their names and selections. The default
+    /// gives the bare carets of [`carets`](Self::carets).
+    fn peers(&self, field: &str) -> Vec<RemoteCaret> {
+        self.carets(field)
+            .into_iter()
+            .map(|(color, at)| RemoteCaret { color, name: SharedString::default(), anchor: at, head: at })
+            .collect()
+    }
+
+    /// This participant's selection `(anchor, head)` in `field`. The default
+    /// reports only the caret.
+    fn set_local_selection(&self, field: &str, selection: Option<(usize, usize)>) {
+        self.set_local(field, selection.map(|s| s.1));
+    }
+}
+
+/// Another participant in a text: a caret, or a selection when `anchor` and
+/// `head` differ (byte offsets). An empty name draws no label.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RemoteCaret {
+    pub color: u32,
+    pub name: SharedString,
+    pub anchor: usize,
+    pub head: usize,
 }
 
 /// The installed source (`cx.set_global(CaretHub(..))`).
@@ -29,9 +54,13 @@ const CARET_GLIDE: f32 = 0.045;
 
 /// Where one remote caret is drawn, so a jump of the caret becomes a short
 /// slide instead of a step. Positions are in the text's own coordinates.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CaretGlide {
     pub color: u32,
+    pub name: SharedString,
+    /// The offset drawn, and when it last changed (the label shows for a while).
+    pub head: usize,
+    pub moved_at: std::time::Instant,
     pub x: f32,
     pub y: f32,
     pub at: std::time::Instant,

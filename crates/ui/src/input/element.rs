@@ -872,6 +872,7 @@ pub(super) struct PrepaintState {
     search_match_paths: Vec<(Path<Pixels>, bool)>,
     hover_definition_hitbox: Option<Hitbox>,
     bounds: Bounds<Pixels>,
+    remote: Option<super::remote::Overlay>,
 }
 
 impl IntoElement for TextElement {
@@ -1275,6 +1276,8 @@ impl Element for TextElement {
 
         let hover_definition_hitbox = self.layout_hover_definition_hitbox(state, window, cx);
 
+        let remote = super::remote::prepaint(&self.state, &last_layout, bounds, viewport_bounds, window, cx);
+
         PrepaintState {
             bounds,
             last_layout,
@@ -1287,6 +1290,7 @@ impl Element for TextElement {
             search_match_paths,
             hover_highlight_path,
             hover_definition_hitbox,
+            remote,
         }
     }
 
@@ -1543,59 +1547,9 @@ impl Element for TextElement {
             offset_y += line.size(line_height).height;
         }
 
-        // Paint the carets of the other people editing this text
-        let mut remote_carets = self.state.read(cx).remote_carets.clone();
-        // A shared session: the others' carets in this field, and ours for them.
-        if let Some(hub) = cx.try_global::<super::CaretHub>().cloned() {
-            let state = self.state.read(cx);
-            if let Some(field) = state.collab_field.clone() {
-                remote_carets.extend(hub.0.carets(&field));
-                if focused {
-                    hub.0.set_local(&field, Some(state.cursor()));
-                    state.collab_published.set(true);
-                } else if state.collab_published.replace(false) {
-                    hub.0.set_local(&field, None);
-                }
-            }
-        }
-        if let Some(base) = prepaint.cursor_bounds.filter(|_| !remote_carets.is_empty()) {
-            let state = self.state.read(cx);
-            let lines = &prepaint.last_layout.lines;
-            let first = prepaint.last_layout.visible_range.start;
-            let place = |offset: usize| {
-                let offset = offset.min(state.text.len());
-                let row = state.text.offset_to_point(offset).row;
-                let local = offset.saturating_sub(state.text.line_start_offset(row));
-                let x = lines
-                    .get(row.saturating_sub(first))
-                    .and_then(|line| line.position_for_index(local, line_height))
-                    .map(|p| p.x)
-                    .unwrap_or(px(0.));
-                (x, line_height * row as f32)
-            };
-            let own = place(state.cursor());
-            let now = std::time::Instant::now();
-            let mut glides = state.collab_glides.borrow_mut();
-            let mut animating = false;
-            let mut next = Vec::with_capacity(remote_carets.len());
-            for (color, offset) in remote_carets {
-                let at = place(offset);
-                let target = (f32::from(at.0), f32::from(at.1));
-                let before = glides.iter().find(|g| g.color == color);
-                let dt = before.map_or(0.0, |g| now.saturating_duration_since(g.at).as_secs_f32().min(0.1));
-                let (x, moving) = super::caret_hub::glide_x(before.map(|g| (g.x, g.y)), target, dt);
-                animating |= moving;
-                next.push(super::caret_hub::CaretGlide { color, x, y: target.1, at: now });
-                let mut caret = base;
-                caret.origin.x += px(x) - own.0;
-                caret.origin.y += prepaint.cursor_scroll_offset.y + at.1 - own.1;
-                caret.size.width = px(2.);
-                window.paint_quad(fill(caret, gpui::rgb(color)));
-            }
-            *glides = next;
-            if animating {
-                window.request_animation_frame();
-            }
+        // The other people editing this text.
+        if let Some(overlay) = prepaint.remote.take() {
+            super::remote::paint(&self.state, overlay, window);
         }
 
         // Paint blinking cursor

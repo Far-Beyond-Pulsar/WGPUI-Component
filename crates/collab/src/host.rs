@@ -440,6 +440,10 @@ pub struct Host {
     next_pid: u32,
     presences: BTreeMap<(DocumentId, u32), crate::presence::Presence>,
     host_presence_counter: u64,
+    /// The authority's own presence per document and when it was last sent
+    /// (`None`: since the last tick). Members expire presence that is not
+    /// repeated, and one who joins later has to be told.
+    host_presence: BTreeMap<DocumentId, (Vec<u8>, Option<u64>)>,
     pose_counter: u64,
     poses: VecDeque<PoseIn>,
     rng: u64,
@@ -467,6 +471,7 @@ impl Host {
             next_pid: 1,
             presences: BTreeMap::new(),
             host_presence_counter: 0,
+            host_presence: BTreeMap::new(),
             pose_counter: 0,
             poses: VecDeque::new(),
             rng,
@@ -711,6 +716,9 @@ impl Host {
                     Some(d) => {
                         if let Err(reason) = d.join(pid, last_seq, term_ok, ob) {
                             ob.push((pid, Frame::Refuse { reason, detail: 0 }));
+                        } else if let Some((data, _)) = self.host_presence.get(&doc) {
+                            self.host_presence_counter += 1;
+                            ob.push((pid, Frame::Presence { doc, from: 0, counter: self.host_presence_counter, data: data.clone() }));
                         }
                     }
                     None => ob.push((pid, Frame::Leave { doc })),
@@ -811,6 +819,20 @@ impl Host {
         for d in self.docs.values_mut() {
             d.tick(now, &mut ob);
         }
+        let keepalive = (self.cfg.limits.presence_ttl_ms / 3).max(1);
+        for (doc, (data, sent)) in &mut self.host_presence {
+            match *sent {
+                None => *sent = Some(now),
+                Some(at) if now.saturating_sub(at) >= keepalive => {
+                    *sent = Some(now);
+                    if let Some(d) = self.docs.get(doc) {
+                        self.host_presence_counter += 1;
+                        d.broadcast_all(Frame::Presence { doc: doc.clone(), from: 0, counter: self.host_presence_counter, data: data.clone() }, &mut ob);
+                    }
+                }
+                Some(_) => {}
+            }
+        }
         let resume = self.cfg.resume_ms;
         self.peers.retain(|_, p| p.conn.is_some() || p.gone_at.is_none_or(|t| now.saturating_sub(t) < resume));
         self.finish(ob)
@@ -861,8 +883,10 @@ impl Host {
     pub fn set_local_presence(&mut self, doc: &DocumentId, p: &crate::presence::Presence) -> Vec<Out> {
         let Some(d) = self.docs.get(doc) else { return Vec::new() };
         self.host_presence_counter += 1;
+        let data = p.to_bytes();
+        self.host_presence.insert(doc.clone(), (data.clone(), None));
         let mut ob = Outbox::new();
-        d.broadcast_all(Frame::Presence { doc: doc.clone(), from: 0, counter: self.host_presence_counter, data: p.to_bytes() }, &mut ob);
+        d.broadcast_all(Frame::Presence { doc: doc.clone(), from: 0, counter: self.host_presence_counter, data }, &mut ob);
         self.finish(ob)
     }
 
