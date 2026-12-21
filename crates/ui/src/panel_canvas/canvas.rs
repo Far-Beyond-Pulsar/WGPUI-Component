@@ -4,17 +4,17 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use gpui::{
-    canvas, div, point, prelude::FluentBuilder as _, px, AnyElement, App, Bounds, CursorStyle,
-    Div, ElementId, Entity, Fill, Hsla, InteractiveElement as _, IntoElement, MouseButton,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, RenderOnce, SharedString, StyleRefinement,
-    Styled, Window,
+    canvas, div, point, prelude::FluentBuilder as _, px, relative, AnyElement, App, Bounds,
+    CursorStyle, Div, ElementId, Entity, Fill, Hsla, InteractiveElement as _, IntoElement,
+    MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, RenderOnce, SharedString,
+    StyleRefinement, Styled, Window,
 };
 
 use super::{
     rnd_panel::RndPanel,
     state::{
-        clamp_origin, preview_size, Geometry, InteractionKind, PanelCanvasState, PanelFrame, Placement, Slot,
-        SlotAnchor, SlotFit, SlotFlow, SlotGroup,
+        clamp_origin, preview_size, row_strip_band, Geometry, InteractionKind, PanelCanvasState,
+        PanelFrame, Placement, Slot, SlotAnchor, SlotFit, SlotFlow, SlotGroup,
     },
 };
 use crate::ActiveTheme as _;
@@ -96,11 +96,25 @@ impl Styled for PanelCanvas {
 /// centres the content; the others hug it.
 fn hang(anchor: SlotAnchor, inset: gpui::Point<Pixels>, span: Option<SlotFlow>) -> Div {
     let el = div().absolute().flex();
-    // A centred axis spans the canvas, shifted by the inset; a strip spans
-    // its flow axis, inset at both ends.
+    // A centred axis spans the canvas, shifted by the inset. A strip spans its
+    // flow axis: a corner-anchored one from its anchoring edge to the middle
+    // (so two opposing corner strips meet there instead of overlapping), a
+    // centred one across the whole canvas.
     let el = match (anchor.h(), span == Some(SlotFlow::Row)) {
         (0, _) => el.left(inset.x).right(-inset.x),
-        (_, true) => el.left(inset.x).right(inset.x),
+        (_, true) => {
+            let (start, end) = row_strip_band(anchor);
+            let el = if start <= 0.0 {
+                el.left(inset.x)
+            } else {
+                el.left(relative(start))
+            };
+            if end >= 1.0 {
+                el.right(inset.x)
+            } else {
+                el.right(relative(1.0 - end))
+            }
+        }
         (h, false) if h < 0 => el.left(inset.x),
         _ => el.right(inset.x),
     };
