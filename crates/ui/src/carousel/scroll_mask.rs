@@ -9,13 +9,13 @@ use std::panic::Location;
 use std::rc::Rc;
 
 use gpui::{
-    App, Axis, Bounds, ContentMask, Element, ElementId, GlobalElementId, Hitbox, IntoElement,
-    IsZero as _, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    OngoingScroll, Position, ScrollWheelEvent, Style, TouchPhase, Window, relative,
+    relative, App, Axis, Bounds, ContentMask, Element, ElementId, GlobalElementId, Hitbox,
+    IntoElement, IsZero as _, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    OngoingScroll, Position, ScrollWheelEvent, Style, TouchPhase, Window,
 };
 
 use super::state::CarouselState;
-use crate::{AxisExt as _, OngoingScrollExt as _, global_state::GlobalState};
+use crate::AxisExt as _;
 
 /// A viewport-sized, invisible event surface for a Carousel.
 ///
@@ -127,11 +127,9 @@ impl Element for CarouselScrollMask {
                     && event.button == MouseButton::Left
                     && hitbox_id.should_handle_scroll(window)
                 {
-                    let started =
-                        pointer_state.update(cx, |state, cx| state.begin_drag(event.position, cx));
-                    if started {
-                        GlobalState::suppress_text_selection(cx);
-                    }
+                    pointer_state.update(cx, |state, cx| {
+                        state.begin_drag(event.position, cx);
+                    });
                 }
             });
 
@@ -162,13 +160,6 @@ impl Element for CarouselScrollMask {
                     pointer_state.update(cx, |state, cx| {
                         state.finish_drag(cx);
                     });
-                    if suppress_release {
-                        // The release may be stopped before TextSelectionLayer's
-                        // bubble listener. Clear its observable selection state
-                        // here so a Carousel drag cannot leave a stale drag or
-                        // participant-local selection behind.
-                        wgpui_base::TextSelection::clear(window, cx);
-                    }
                 } else if suppress_release {
                     // All capture handlers have now cleared their pressed
                     // state. Stop before descendant click handlers run.
@@ -186,7 +177,7 @@ impl Element for CarouselScrollMask {
                 if event.delta.precise() {
                     ongoing_scroll
                         .borrow_mut()
-                        .lock_axis(&mut delta, event.touch_phase);
+                        .filter(&mut delta, event.touch_phase);
                 }
 
                 if !delta.x.is_zero() && !delta.y.is_zero() {
@@ -267,17 +258,15 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use gpui::{
-        AppContext as _, Axis, Context, Entity, InteractiveElement as _, IntoElement, Modifiers,
-        MouseButton, ParentElement as _, Render, ScrollDelta, ScrollHandle, ScrollWheelEvent,
-        StatefulInteractiveElement as _, Styled as _, TestAppContext, TouchPhase,
-        VisualTestContext, Window, div, point, px,
+        div, point, px, AppContext as _, Axis, Context, Entity, InteractiveElement as _,
+        IntoElement, Modifiers, MouseButton, ParentElement as _, Render, ScrollDelta, ScrollHandle,
+        ScrollWheelEvent, StatefulInteractiveElement as _, Styled as _, TestAppContext, TouchPhase,
+        VisualTestContext, Window,
     };
 
     use crate::{
         button::Button,
-        carousel::{
-            Carousel, CarouselContent, CarouselItem, CarouselState,
-        },
+        carousel::{Carousel, CarouselContent, CarouselItem, CarouselState},
     };
 
     struct ButtonDragHarness {
@@ -457,7 +446,8 @@ mod tests {
         assert_eq!(outer_handle.offset().y, px(0.));
 
         // A new notch at the edge scrolls the surrounding document instead.
-        cx.executor().advance_clock(std::time::Duration::from_millis(200));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(200));
         cx.run_until_parked();
         wheel_line(cx, -1.);
         assert_eq!(
@@ -485,7 +475,8 @@ mod tests {
         );
 
         // A separate gesture at the edge is free to scroll the document.
-        cx.executor().advance_clock(std::time::Duration::from_millis(200));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(200));
         swipe(cx, -50., TouchPhase::Started);
         assert!(outer_handle.offset().y < px(0.));
     }

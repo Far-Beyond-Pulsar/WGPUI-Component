@@ -1,41 +1,43 @@
 use gpui::{
-    AnyElement, App, ElementId, IntoElement, ParentElement, RenderOnce, StyleRefinement, Styled,
-    Window,
+    div, prelude::FluentBuilder as _, AnyElement, App, ElementId, InteractiveElement as _,
+    IntoElement, ParentElement, RenderOnce, StyleRefinement, Styled, Window,
 };
-use wgpui_base::spring;
 
-use crate::{ActiveTheme as _, StyledExt};
+use crate::StyledExt;
 
 /// An interactive element which expands/collapses.
 #[derive(IntoElement)]
 pub struct Collapsible {
-    base: wgpui_base::Collapsible,
     style: StyleRefinement,
-    motion_id: Option<ElementId>,
+    keep_mounted_id: Option<ElementId>,
     open: bool,
+    children: Vec<AnyElement>,
+    content: Vec<AnyElement>,
 }
 
 impl Collapsible {
     /// Creates a new `Collapsible` instance.
     pub fn new() -> Self {
         Self {
-            base: wgpui_base::Collapsible::new(),
             style: StyleRefinement::default(),
-            motion_id: None,
+            keep_mounted_id: None,
             open: false,
+            children: Vec::new(),
+            content: Vec::new(),
         }
     }
 
     /// Sets whether the collapsible is open. default is false.
     pub fn open(mut self, open: bool) -> Self {
         self.open = open;
-        self.base = self.base.open(open);
         self
     }
 
-    /// Enables a reversible measured reveal under a stable identity.
+    /// Keeps the content mounted under a stable identity while closed, clipped
+    /// to zero height, so element state inside it survives. The open and close
+    /// are not animated.
     pub fn motion_id(mut self, id: impl Into<ElementId>) -> Self {
-        self.motion_id = Some(id.into());
+        self.keep_mounted_id = Some(id.into());
         self
     }
 
@@ -43,7 +45,7 @@ impl Collapsible {
     ///
     /// If `open` is false, content will be hidden.
     pub fn content(mut self, content: impl IntoElement) -> Self {
-        self.base = self.base.content(content);
+        self.content.push(content.into_any_element());
         self
     }
 }
@@ -56,35 +58,37 @@ impl Styled for Collapsible {
 
 impl ParentElement for Collapsible {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
-        self.base.extend(elements);
+        self.children.extend(elements);
     }
 }
 
 impl RenderOnce for Collapsible {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let base = match self.motion_id {
-            Some(id) => {
-                let progress = spring(
-                    (id.clone(), "reveal"),
-                    if self.open { 1.0 } else { 0.0 },
-                    cx.theme().motion_tokens().spring_control,
-                    window,
-                    cx,
-                );
-                self.base.reveal(id, progress)
-            }
-            None => self.base,
-        };
-        base.v_flex().refine_style(&self.style)
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let open = self.open;
+        let content = self.content;
+
+        div()
+            .v_flex()
+            .children(self.children)
+            .map(|this| match self.keep_mounted_id {
+                Some(id) => this.child(
+                    div()
+                        .id(id)
+                        .when(!open, |content| content.h_0().overflow_hidden())
+                        .children(content),
+                ),
+                None if open => this.children(content),
+                None => this,
+            })
+            .refine_style(&self.style)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Context, InteractiveElement as _, Render, TestAppContext, div, px};
+    use gpui::{div, px, Context, InteractiveElement as _, Render, TestAppContext};
 
     use super::*;
-    use crate::Theme;
 
     struct Harness(bool);
 
@@ -120,12 +124,10 @@ mod tests {
     }
 
     #[gpui::test]
-    fn motion_id_keeps_closed_content_mounted_for_reversible_reveal(cx: &mut TestAppContext) {
-        cx.update(|cx| cx.set_global(Theme::default()));
+    fn motion_id_keeps_closed_content_mounted(cx: &mut TestAppContext) {
+        struct MountedHarness;
 
-        struct MotionHarness;
-
-        impl Render for MotionHarness {
+        impl Render for MountedHarness {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
                 Collapsible::new()
                     .motion_id("details-motion")
@@ -138,7 +140,7 @@ mod tests {
             }
         }
 
-        let (_, cx) = cx.add_window_view(|_, _| MotionHarness);
+        let (_, cx) = cx.add_window_view(|_, _| MountedHarness);
         cx.update(|window, cx| window.draw(cx).clear());
         assert!(cx.debug_bounds("motion-content").is_some());
     }

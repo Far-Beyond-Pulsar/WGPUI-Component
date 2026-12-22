@@ -1,12 +1,13 @@
 use crate::{
-    ActiveTheme as _, RoleOverride, Sizable as _, StyledExt as _, h_flex,
+    h_flex,
     shimmer::{ShimmerStyle, ShimmerText},
     spinner::Spinner,
+    ActiveTheme as _, Sizable as _, StyledExt as _, UiAppearance,
 };
 use gpui::{
-    AnimationExt as _, AnyElement, App, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement as _, StyleRefinement,
-    Styled, StyledText, Window, div, prelude::FluentBuilder as _, px, relative, rems,
+    div, prelude::FluentBuilder as _, px, relative, rems, AnimationExt as _, AnyElement, App,
+    ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, StyledText, Window,
 };
 
 /// The visual treatment used by a [`Marker`].
@@ -53,7 +54,7 @@ pub struct Marker {
     loading: bool,
     loading_style: MarkerLoadingStyle,
     shimmer_style: ShimmerStyle,
-    role: RoleOverride,
+    role: Option<Role>,
     children: Vec<MarkerChild>,
 }
 
@@ -68,7 +69,7 @@ impl Marker {
             loading: false,
             loading_style: MarkerLoadingStyle::default(),
             shimmer_style: ShimmerStyle::default(),
-            role: RoleOverride::default(),
+            role: None,
             children: Vec::new(),
         }
     }
@@ -81,12 +82,12 @@ impl Marker {
 
     /// Set the accessibility role announced for this marker.
     ///
-    /// A marker is presentational by default. Set [`gpui::Role::Status`] on a
+    /// A marker is presentational by default. Set a role such as [`gpui::Role::Log`] on a
     /// row that reports streaming or loading progress so assistive technology
     /// announces its updates. Accessibility nodes need a stable identity, so
     /// the role takes effect only together with [`Self::id`].
-    pub fn role(mut self, role: impl Into<RoleOverride>) -> Self {
-        self.role = role.into();
+    pub fn role(mut self, role: Role) -> Self {
+        self.role = Some(role);
         self
     }
 
@@ -222,8 +223,8 @@ impl RenderOnce for Marker {
         // `role` lives on the stateful element: accessibility nodes need the
         // stable identity that only an element id provides.
         match (self.id, role) {
-            (Some(id), RoleOverride::Role(role)) => row.id(id).role(role).into_any_element(),
-            (Some(id), _) => row.id(id).into_any_element(),
+            (Some(id), Some(role)) => row.id(id).role(role).into_any_element(),
+            (Some(id), None) => row.id(id).into_any_element(),
             (None, _) => row.into_any_element(),
         }
     }
@@ -333,7 +334,7 @@ impl Styled for MarkerContent {
 
 impl RenderOnce for MarkerContent {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let animate = self.shimmer && !cx.reduce_motion();
+        let animate = self.shimmer && !UiAppearance::get(cx).reduced_motion;
         let has_text = self
             .children
             .iter()
@@ -416,11 +417,11 @@ mod tests {
         assert_eq!(custom_icon.children.len(), 2);
         assert!(matches!(&custom_icon.children[0], MarkerChild::Icon(_)));
 
-        assert_eq!(Marker::default().role, RoleOverride::default());
+        assert_eq!(Marker::default().role, None);
         assert!(Marker::default().id.is_none());
-        let status = Marker::new().id("sync-status").role(gpui::Role::Status);
+        let status = Marker::new().id("sync-status").role(gpui::Role::Log);
         assert_eq!(status.id, Some("sync-status".into()));
-        assert_eq!(status.role, RoleOverride::Role(gpui::Role::Status));
+        assert_eq!(status.role, Some(gpui::Role::Log));
 
         let styled = Marker::new().opacity(0.37).child("Status").child("Details");
 

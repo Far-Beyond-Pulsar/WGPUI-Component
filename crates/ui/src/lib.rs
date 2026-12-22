@@ -131,23 +131,16 @@ pub mod empty;
 // Upstream component surface. These modules are kept public so downstream
 // applications can opt into each component independently.
 #[cfg(feature = "chat-components")] pub mod bubble;
+#[cfg(feature = "upstream-components")] pub mod attachment;
 #[cfg(feature = "upstream-components")] pub mod carousel;
 #[cfg(feature = "upstream-components")] pub mod collapsible;
-#[cfg(feature = "upstream-components")] pub mod combobox;
-#[cfg(feature = "upstream-components")] pub mod command;
-#[cfg(feature = "upstream-components")] pub mod dialog;
 #[cfg(feature = "upstream-components")] pub mod hover_card;
 #[cfg(feature = "upstream-components")] pub mod marker;
 #[cfg(feature = "chat-components")] pub mod message;
 #[cfg(feature = "chat-components")] pub mod message_scroller;
-#[cfg(feature = "upstream-components")] pub mod native_menu;
 #[cfg(feature = "upstream-components")] pub mod pagination;
-#[cfg(feature = "upstream-components")] pub mod searchable_list;
-#[cfg(feature = "upstream-components")] pub mod select;
-#[cfg(feature = "upstream-components")] pub mod sheet;
 #[cfg(feature = "upstream-components")] pub mod shimmer;
 #[cfg(feature = "upstream-components")] pub mod stepper;
-#[cfg(feature = "upstream-components")] pub mod tree;
 #[cfg(feature = "webview")]
 pub mod webview;
 pub mod workspace;

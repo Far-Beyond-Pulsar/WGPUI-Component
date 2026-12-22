@@ -1,16 +1,16 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Axis, ClickEvent, ElementId, ImageSource, InteractiveElement as _,
-    IntoElement, MouseButton, ObjectFit, ParentElement, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, StyledImage as _, Window, div, img,
-    prelude::FluentBuilder as _, relative, rems,
+    div, img, prelude::FluentBuilder as _, relative, rems, AnyElement, App, Axis, ClickEvent,
+    ElementId, ImageSource, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
+    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement as _, StyleRefinement,
+    Styled, StyledImage as _, Window,
 };
 
 use crate::{
-    ActiveTheme as _, InteractiveElementExt as _, Sizable, Size, StyledExt as _, h_flex,
+    h_flex,
     shimmer::{ShimmerStyle, ShimmerText},
-    v_flex,
+    v_flex, ActiveTheme as _, Sizable, Size, StyledExt as _,
 };
 
 /// The lifecycle status of an attachment.
@@ -200,7 +200,7 @@ impl RenderOnce for Attachment {
             .max_w_full()
             .min_w_0()
             .rounded(if size == Size::XSmall {
-                tokens.radius.xl
+                cx.theme().radius_lg
             } else {
                 cx.theme().radius_2xl()
             })
@@ -338,8 +338,8 @@ impl RenderOnce for AttachmentMedia {
         let tokens = cx.theme().semantic_tokens();
         let resolved_size = self.size.unwrap_or_default();
         let radius = match resolved_size {
-            Size::XSmall => tokens.radius.sm,
-            Size::Small | Size::Medium | Size::Large | Size::Size(_) => tokens.radius.md,
+            Size::XSmall => cx.theme().radius / 2.,
+            Size::Small | Size::Medium | Size::Large | Size::Size(_) => cx.theme().radius,
         };
         let source = self.source;
         let has_source = source.is_some();
@@ -747,7 +747,6 @@ impl RenderOnce for AttachmentGroup {
             .gap_3()
             .py_1()
             .overflow_x_scroll()
-            .lock_scroll_axis()
             .refine_style(&self.style)
             .children(self.children)
     }
@@ -954,7 +953,7 @@ mod tests {
     mod click_dispatch {
         use std::{cell::Cell, rc::Rc};
 
-        use gpui::{Context, Modifiers, Render, TestAppContext, point, px};
+        use gpui::{point, px, Context, Modifiers, Render, TestAppContext};
 
         use super::super::*;
         use crate::button::Button;
