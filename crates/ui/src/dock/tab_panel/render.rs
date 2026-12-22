@@ -245,7 +245,9 @@ impl TabPanel {
                                     cx.stop_propagation();
                                     let reset = reset_view.clone();
                                     cx.defer(move |cx| {
-                                        let _ = reset.update(cx, |tab_panel, _| tab_panel.reset_extraction());
+                                        let _ = reset.update(cx, |tab_panel, _| {
+                                            tab_panel.reset_extraction()
+                                        });
                                     });
                                     cx.new(|_| drag_with_pos)
                                 },
@@ -399,7 +401,8 @@ impl TabPanel {
                                 cx.stop_propagation();
                                 let reset = reset_view.clone();
                                 cx.defer(move |cx| {
-                                    let _ = reset.update(cx, |tab_panel, _| tab_panel.reset_extraction());
+                                    let _ = reset
+                                        .update(cx, |tab_panel, _| tab_panel.reset_extraction());
                                 });
                                 cx.new(|_| drag_with_pos)
                             },
@@ -467,29 +470,36 @@ impl TabPanel {
                     });
 
                     tab = tab.when(
-                        !lock_close && panel.closable(cx) && appearance.show_tab_close_button(is_active),
+                        !lock_close
+                            && panel.closable(cx)
+                            && appearance.show_tab_close_button(is_active),
                         |tab| {
-                        tab.suffix(
-                            h_flex()
-                                .gap_1()
-                                .child(
-                                    Button::new(("close-tab", orig_ix))
-                                        .icon(IconName::Close)
-                                        .ghost()
-                                        .xsmall()
-                                        .on_click({
-                                            let p = panel.clone();
-                                            let v = view_for_dnd.clone();
-                                            move |_, window, cx| {
-                                                v.update(cx, |this, cx| {
-                                                    this.remove_panel(p.clone(), window, cx);
-                                                });
-                                            }
-                                        }),
-                                )
-                                .into_any_element(),
-                        )
-                    });
+                            tab.suffix(
+                                h_flex()
+                                    .gap_1()
+                                    .child(
+                                        Button::new(("close-tab", orig_ix))
+                                            .icon(IconName::Close)
+                                            .ghost()
+                                            .xsmall()
+                                            .on_click({
+                                                let p = panel.clone();
+                                                let v = view_for_dnd.clone();
+                                                move |_, window, cx| {
+                                                    v.update(cx, |this, cx| {
+                                                        this.close_panels(
+                                                            vec![p.clone()],
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    });
+                                                }
+                                            }),
+                                    )
+                                    .into_any_element(),
+                            )
+                        },
+                    );
 
                     if let Some(decorator) = &tab_preview_decorator {
                         let decorator = decorator.clone();
@@ -502,38 +512,45 @@ impl TabPanel {
                     }
                 }
             })
-            .last_empty_space(div().id("tab-bar-empty-space").h_full().min_w(if tab_variant == crate::tab::TabVariant::Mini { px(4.) } else { px(64.) }).when(
-                state.droppable,
-                |this| {
-                    let channel = state.channel;
-                    let view_entity = view.clone();
-                    let view_for_drop = view.clone();
-                    this.drag_over::<DragPanel>(move |this, drag, window, cx| {
-                        if drag.channel == channel {
-                            view_entity.update(cx, |v, cx| {
-                                v.in_valid_drag = true;
-                                cx.notify();
-                            });
-                            this.bg(cx.theme().drop_target)
-                        } else {
-                            this
-                        }
+            .last_empty_space(
+                div()
+                    .id("tab-bar-empty-space")
+                    .h_full()
+                    .min_w(if tab_variant == crate::tab::TabVariant::Mini {
+                        px(4.)
+                    } else {
+                        px(64.)
                     })
-                    .on_drop(cx.listener(
-                        move |this, drag: &DragPanel, window, cx| {
-                            this.will_split_placement = None;
-
-                            let ix = if drag.tab_panel == view_for_drop {
-                                Some(tabs_count - 1)
+                    .when(state.droppable, |this| {
+                        let channel = state.channel;
+                        let view_entity = view.clone();
+                        let view_for_drop = view.clone();
+                        this.drag_over::<DragPanel>(move |this, drag, window, cx| {
+                            if drag.channel == channel {
+                                view_entity.update(cx, |v, cx| {
+                                    v.in_valid_drag = true;
+                                    cx.notify();
+                                });
+                                this.bg(cx.theme().drop_target)
                             } else {
-                                None
-                            };
+                                this
+                            }
+                        })
+                        .on_drop(cx.listener(
+                            move |this, drag: &DragPanel, window, cx| {
+                                this.will_split_placement = None;
 
-                            this.on_drop(drag, ix, false, window, cx)
-                        },
-                    ))
-                },
-            ))
+                                let ix = if drag.tab_panel == view_for_drop {
+                                    Some(tabs_count - 1)
+                                } else {
+                                    None
+                                };
+
+                                this.on_drop(drag, ix, false, window, cx)
+                            },
+                        ))
+                    }),
+            )
             .when(!self.collapsed, |this| {
                 this.suffix(
                     h_flex()
@@ -603,7 +620,7 @@ impl TabPanel {
                                     let idx = clicked_idx.borrow().unwrap_or(0);
                                     if let Some(panel) = panels.get(idx) {
                                         let _ = view.update(cx, |view, cx| {
-                                            view.remove_panel(panel.clone(), window, cx);
+                                            view.close_panels(vec![panel.clone()], window, cx);
                                         });
                                     }
                                 })),
@@ -707,10 +724,8 @@ impl TabPanel {
             .view()
             .cached(StyleRefinement::default().absolute().size_full())
             .into_any_element();
-        let content_id = gpui::ElementId::NamedInteger(
-            "tab-content".into(),
-            active_panel.panel_id(cx).as_u64(),
-        );
+        let content_id =
+            gpui::ElementId::NamedInteger("tab-content".into(), active_panel.panel_id(cx).as_u64());
 
         v_flex()
             .id("active-panel")
@@ -783,7 +798,8 @@ impl Render for TabPanel {
 
         let channel = self.channel;
 
-        self.bind_actions(cx)
+        let content = self
+            .bind_actions(cx)
             .id("tab-panel")
             .track_focus(&focus_handle)
             .tab_group()
@@ -821,6 +837,7 @@ impl Render for TabPanel {
             .when(!self.tab_bar_hidden, |this| {
                 this.child(self.render_title_bar(&state, window, cx))
             })
-            .child(self.render_active_panel(&state, window, cx))
+            .child(self.render_active_panel(&state, window, cx));
+        self.confirm.wrap(content)
     }
 }

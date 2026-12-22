@@ -14,6 +14,16 @@ use crate::actions::{SelectDown, SelectFirst, SelectLast, SelectLeft, SelectRigh
 
 pub(super) const CONTEXT: &str = "Carousel";
 
+struct CarouselInit;
+#[cfg(not(target_family = "wasm"))]
+impl crate::registry::UiComponentInit for CarouselInit {
+    fn init(&self, cx: &mut App) {
+        init(cx);
+    }
+}
+#[cfg(not(target_family = "wasm"))]
+crate::register_ui_component!(CarouselInit);
+
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("left", SelectLeft, Some(CONTEXT)),

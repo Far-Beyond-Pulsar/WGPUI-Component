@@ -1,8 +1,8 @@
 mod dock;
 mod invalid_panel;
 pub mod lazy_panel;
-mod popout;
 mod panel;
+mod popout;
 mod stack_panel;
 mod state;
 pub mod tab_drag;
@@ -19,18 +19,22 @@ use gpui::{
 use std::sync::{Arc, OnceLock};
 
 pub use dock::*;
-pub use lazy_panel::{set_icon_resolver, sleeping_leaf_color, sweep_idle, with_sleeping_badge, LazyBuilder, LazyPanel, LazyPrepare, TabLife};
+pub use lazy_panel::{
+    set_icon_resolver, sleeping_leaf_color, sweep_idle, with_sleeping_badge, LazyBuilder,
+    LazyPanel, LazyPrepare, TabLife,
+};
 pub use panel::*;
 pub use popout::{
     live_popouts, open_popout_with, popout_events, reset_popout_decorations,
-    set_popout_decorations, DefaultPopoutDecorations, PopoutBuilder, PopoutContent,
-    PopoutContext, PopoutDecorations, PopoutEvent, PopoutEvents, PopoutInfo, PopoutSpec,
+    set_popout_decorations, DefaultPopoutDecorations, PopoutBuilder, PopoutContent, PopoutContext,
+    PopoutDecorations, PopoutEvent, PopoutEvents, PopoutInfo, PopoutSpec,
 };
 pub use stack_panel::*;
 pub use state::*;
 pub use tab_drag::{
-    all_dock_areas, deposit_panel_into_window, DockAreaInfo, drag_screen_position, find_target_window, register_dock_window,
-    set_drag_screen_position, unregister_dock_window, DockWindowRegistry,
+    all_dock_areas, deposit_panel_into_window, drag_screen_position, find_target_window,
+    register_dock_window, set_drag_screen_position, unregister_dock_window, DockAreaInfo,
+    DockWindowRegistry,
 };
 pub use tab_panel::*;
 pub use tiles::*;
@@ -74,6 +78,29 @@ pub(crate) fn init(cx: &mut App) {
 }
 
 actions!(dock, [ToggleZoom, ClosePanel]);
+
+/// What to call a panel in a question about it: its tab's name, else its
+/// file's, else its kind.
+fn panel_label(panel: &dyn PanelView, cx: &App) -> SharedString {
+    panel
+        .tab_name(cx)
+        .or_else(|| {
+            let path = panel.panel_file_path(cx)?;
+            Some(path.file_name()?.to_string_lossy().into_owned().into())
+        })
+        .unwrap_or_else(|| panel.panel_name(cx).into())
+}
+
+/// The names of the panels in `dock` with unsaved changes: what closing its
+/// window would lose.
+pub fn unsaved_panel_names(dock: &DockArea, cx: &App) -> Vec<SharedString> {
+    dock.tab_panels(cx)
+        .into_iter()
+        .flat_map(|(_, tabs)| tabs.read(cx).all_panels())
+        .filter(|panel| panel.tab_unsaved(cx))
+        .map(|panel| panel_label(panel.as_ref(), cx))
+        .collect()
+}
 
 #[derive(Debug)]
 pub enum DockError {
@@ -626,7 +653,13 @@ impl DockArea {
         }
 
         let mut out = Vec::new();
-        walk(self.items.view(), DockPlacement::Center, &mut Vec::new(), &mut out, cx);
+        walk(
+            self.items.view(),
+            DockPlacement::Center,
+            &mut Vec::new(),
+            &mut out,
+            cx,
+        );
         for (placement, dock) in [
             (DockPlacement::Left, &self.left_dock),
             (DockPlacement::Bottom, &self.bottom_dock),
@@ -1027,16 +1060,25 @@ impl DockArea {
         // The items are built outside an update of `this`: building tabs reads
         // the dock area (its channel), which an update would have leased.
         let weak = this.downgrade();
-        let left_dock = state.left_dock.map(|dock| dock.to_dock(weak.clone(), window, cx));
-        let right_dock = state.right_dock.map(|dock| dock.to_dock(weak.clone(), window, cx));
-        let bottom_dock = state.bottom_dock.map(|dock| dock.to_dock(weak.clone(), window, cx));
+        let left_dock = state
+            .left_dock
+            .map(|dock| dock.to_dock(weak.clone(), window, cx));
+        let right_dock = state
+            .right_dock
+            .map(|dock| dock.to_dock(weak.clone(), window, cx));
+        let bottom_dock = state
+            .bottom_dock
+            .map(|dock| dock.to_dock(weak.clone(), window, cx));
         let center = state.center.to_item(weak, window, cx);
 
         // Subscribed like `set_center` and the `set_*_dock`s do; without it,
         // layout changes in the loaded panels never reach the dock area
         // (#1017).
         let mut loaded = vec![center.clone()];
-        for dock in [&left_dock, &right_dock, &bottom_dock].into_iter().flatten() {
+        for dock in [&left_dock, &right_dock, &bottom_dock]
+            .into_iter()
+            .flatten()
+        {
             loaded.push(dock.read(cx).panel.clone());
         }
         this.update(cx, |this, cx| {
