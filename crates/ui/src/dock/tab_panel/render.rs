@@ -466,7 +466,9 @@ impl TabPanel {
                         })
                     });
 
-                    tab = tab.when(!lock_close && appearance.show_tab_close_button(is_active), |tab| {
+                    tab = tab.when(
+                        !lock_close && panel.closable(cx) && appearance.show_tab_close_button(is_active),
+                        |tab| {
                         tab.suffix(
                             h_flex()
                                 .gap_1()
@@ -559,6 +561,7 @@ impl TabPanel {
         div()
             .id("tab-bar-container")
             .relative()
+            .flex()
             .w_full()
             .on_hover(move |hovered, window, cx| {
                 if let Some(handler) = &tab_preview_area_hover {
