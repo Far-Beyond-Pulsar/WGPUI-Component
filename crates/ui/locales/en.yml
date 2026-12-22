@@ -15,6 +15,11 @@ Dock.Zoom Out: "Zoom Out"
 Dock.Collapse: "Collapse"
 Dock.Expand: "Expand"
 
+# Losing unsaved work
+Discard.Title: "Discard unsaved changes?"
+Discard.Message: "Your unsaved changes to %{names} will be lost. This cannot be undone."
+Discard.Ok: "Discard changes"
+
 # Calendar
 Calendar.week.0: "Su"
 Calendar.week.1: "Mo"

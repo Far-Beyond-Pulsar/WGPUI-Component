@@ -5,10 +5,11 @@ use std::sync::Arc;
 
 use gpui::{
     div, prelude::FluentBuilder, px, relative, rems, size, AnyElement, AnyWindowHandle, App,
-    AppContext, Bounds, Context, Corner, DismissEvent, Div, DragMoveEvent, Empty, Entity, EventEmitter,
-    EntityId, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement, Pixels, Point,
-    ReadGlobal, Render, ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement,
-    Styled, UpdateGlobal, WeakEntity, Window, WindowBounds, WindowKind, WindowOptions,
+    AppContext, Bounds, Context, Corner, DismissEvent, Div, DragMoveEvent, Empty, Entity, EntityId,
+    EventEmitter, FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement,
+    Pixels, Point, ReadGlobal, Render, ScrollHandle, SharedString, StatefulInteractiveElement,
+    StyleRefinement, Styled, UpdateGlobal, WeakEntity, Window, WindowBounds, WindowKind,
+    WindowOptions,
 };
 use rust_i18n::t;
 
@@ -23,9 +24,11 @@ use crate::{
     v_flex, ActiveTheme, AxisExt, IconName, PixelsExt, Placement, Selectable, Sizable,
 };
 
+use crate::confirm::{ConfirmHost, Confirmation};
+
 use super::{
-    ClosePanel, Dock, DockArea, DockItem, DockPlacement, Panel, PanelControl, PanelEvent,
-    PanelState, PanelStyle, PanelView, StackPanel, ToggleZoom,
+    panel_label, ClosePanel, Dock, DockArea, DockItem, DockPlacement, Panel, PanelControl,
+    PanelEvent, PanelState, PanelStyle, PanelView, StackPanel, ToggleZoom,
 };
 
 pub mod drag_drop;
@@ -175,15 +178,16 @@ pub struct TabPanel {
     /// Draw no tab strip at all, only the active panel. Used when something
     /// else lists and switches the tabs (the editor's left sidebar).
     pub(crate) tab_bar_hidden: bool,
-    pub(crate) tab_preview_decorator: Option<
-        Rc<dyn Fn(Arc<dyn PanelView>, AnyElement, &mut Window, &mut App) -> AnyElement>,
-    >,
+    pub(crate) tab_preview_decorator:
+        Option<Rc<dyn Fn(Arc<dyn PanelView>, AnyElement, &mut Window, &mut App) -> AnyElement>>,
     pub(crate) tab_preview_area_hover: Option<Rc<dyn Fn(bool, &mut Window, &mut App)>>,
     /// What this group last told each panel about being the displayed tab
     /// (see [`Self::schedule_active_sync`]).
     pub(crate) notified_active: HashMap<EntityId, bool>,
     /// A reconcile is queued for this frame.
     pub(crate) active_sync_pending: bool,
+    /// Asks before a close loses unsaved changes.
+    pub(crate) confirm: ConfirmHost,
 }
 
 impl TabPanel {
@@ -219,6 +223,7 @@ impl TabPanel {
             tab_preview_area_hover: None,
             notified_active: HashMap::new(),
             active_sync_pending: false,
+            confirm: ConfirmHost::new(cx),
         }
     }
 
@@ -488,9 +493,7 @@ impl TabPanel {
             .map(|(_, p)| p.clone())
             .collect();
 
-        for panel in panels_to_remove {
-            self.remove_panel(panel, window, cx);
-        }
+        self.close_panels(panels_to_remove, window, cx);
     }
 
     /// Close all tabs to the left of the specified index
@@ -512,9 +515,7 @@ impl TabPanel {
             .cloned()
             .collect();
 
-        for panel in panels_to_remove {
-            self.remove_panel(panel, window, cx);
-        }
+        self.close_panels(panels_to_remove, window, cx);
     }
 
     /// Close all tabs to the right of the specified index
@@ -536,9 +537,7 @@ impl TabPanel {
             .cloned()
             .collect();
 
-        for panel in panels_to_remove {
-            self.remove_panel(panel, window, cx);
-        }
+        self.close_panels(panels_to_remove, window, cx);
     }
 
     /// Close all tabs that are saved (don't have unsaved changes)
@@ -546,12 +545,70 @@ impl TabPanel {
         let panels_to_remove: Vec<_> = self
             .panels
             .iter()
-            .filter(|p| p.closable(cx))
+            .filter(|p| p.closable(cx) && !p.tab_unsaved(cx))
             .cloned()
             .collect();
 
-        for panel in panels_to_remove {
-            self.remove_panel(panel, window, cx);
+        self.close_panels(panels_to_remove, window, cx);
+    }
+
+    /// Close `panels` because the user asked to: when some have unsaved
+    /// changes, ask first, naming them, and close none until the answer is
+    /// yes. [`Self::remove_panel`] is the unasked removal, for code.
+    pub fn close_panels(
+        &mut self,
+        panels: Vec<Arc<dyn PanelView>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let unsaved: Vec<SharedString> = panels
+            .iter()
+            .filter(|panel| panel.tab_unsaved(cx))
+            .map(|panel| panel_label(panel.as_ref(), cx))
+            .collect();
+        if unsaved.is_empty() {
+            self.remove_closed(panels, window, cx);
+            return;
+        }
+        let what = Confirmation::discard_unsaved(&unsaved);
+        let asked = self.confirm.ask(what, window, cx, move |this, window, cx| {
+            this.remove_closed(panels, window, cx)
+        });
+        if asked {
+            cx.notify();
+        }
+    }
+
+    /// Whether this group is asking about a close.
+    pub fn is_confirming_close(&self, cx: &App) -> bool {
+        self.confirm.is_open(cx)
+    }
+
+    fn remove_closed(
+        &mut self,
+        panels: Vec<Arc<dyn PanelView>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for panel in panels {
+            // It may have gone while the question was open.
+            let view = panel.view();
+            if self.panels.iter().any(|p| p.view() == view) {
+                self.remove_panel(panel, window, cx);
+            }
+        }
+
+        // A tile with nothing left is removed from the DockArea.
+        if self.panels.is_empty() && self.in_tiles {
+            let tab_panel = Arc::new(cx.entity());
+            window.defer(cx, {
+                let dock_area = self.dock_area.clone();
+                move |window, cx| {
+                    _ = dock_area.update(cx, |this, cx| {
+                        this.remove_panel_from_all_docks(tab_panel, window, cx);
+                    });
+                }
+            });
         }
     }
 
@@ -775,21 +832,7 @@ impl TabPanel {
         cx: &mut Context<Self>,
     ) {
         if let Some(panel) = self.active_panel(cx) {
-            self.remove_panel(panel, window, cx);
-        }
-
-        // Remove self from the parent DockArea.
-        // This is ensure to remove from Tiles
-        if self.panels.is_empty() && self.in_tiles {
-            let tab_panel = Arc::new(cx.entity());
-            window.defer(cx, {
-                let dock_area = self.dock_area.clone();
-                move |window, cx| {
-                    _ = dock_area.update(cx, |this, cx| {
-                        this.remove_panel_from_all_docks(tab_panel, window, cx);
-                    });
-                }
-            });
+            self.close_panels(vec![panel], window, cx);
         }
     }
 
@@ -804,7 +847,9 @@ impl TabPanel {
 
 impl Focusable for TabPanel {
     fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
-        if let Some(active_panel) = self.active_panel(cx) {
+        if let Some(prompt) = self.confirm.focus_handle(cx) {
+            prompt
+        } else if let Some(active_panel) = self.active_panel(cx) {
             active_panel.focus_handle(cx)
         } else {
             self.focus_handle.clone()
