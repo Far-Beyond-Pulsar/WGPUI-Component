@@ -33,7 +33,7 @@ use gpui::{
     AppContext as _,
     div, px, AnyElement, App, Context, EntityId,
     EventEmitter, FocusHandle, Focusable, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Window,
+    Styled as _, Task, Window,
 };
 
 use super::{Panel, PanelEvent, PanelState, PanelView};
@@ -58,6 +58,10 @@ pub enum TabLife {
 /// Builds the real panel for a saved tab state, or `None` if it cannot be.
 pub type LazyBuilder =
     Arc<dyn Fn(&PanelState, &mut Window, &mut App) -> Option<Arc<dyn PanelView>>>;
+
+/// Work to do off the UI thread before a tab is built (asking the file system
+/// about its file, say). The tab shows its skeleton until the task ends.
+pub type LazyPrepare = Arc<dyn Fn(&PanelState, &mut App) -> Task<()>>;
 
 static RECENT: Mutex<Vec<EntityId>> = Mutex::new(Vec::new());
 static NAMES: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
@@ -97,6 +101,9 @@ pub struct LazyPanel {
     inner: Option<Arc<dyn PanelView>>,
     life: TabLife,
     builder: LazyBuilder,
+    prepare: Option<LazyPrepare>,
+    /// The preparation under way for this wake.
+    preparing: Option<Task<()>>,
     label: Option<SharedString>,
     icon: Option<IconName>,
     /// Displayed right now (rendered and not since deactivated).
@@ -110,16 +117,37 @@ pub struct LazyPanel {
 impl LazyPanel {
     /// A sleeping tab: nothing is built until it is displayed.
     pub fn sleeping(state: PanelState, builder: LazyBuilder, cx: &mut App) -> Arc<dyn PanelView> {
-        Self::create(state, builder, TabLife::Sleeping, cx)
+        Self::create(state, None, builder, TabLife::Sleeping, cx)
+    }
+
+    /// [`Self::sleeping`], running `prepare` before each build.
+    pub fn sleeping_after(
+        state: PanelState,
+        prepare: LazyPrepare,
+        builder: LazyBuilder,
+        cx: &mut App,
+    ) -> Arc<dyn PanelView> {
+        Self::create(state, Some(prepare), builder, TabLife::Sleeping, cx)
     }
 
     /// A tab that wakes on the next frame (a file the user just opened).
     pub fn waking(state: PanelState, builder: LazyBuilder, cx: &mut App) -> Arc<dyn PanelView> {
-        Self::create(state, builder, TabLife::Waking, cx)
+        Self::create(state, None, builder, TabLife::Waking, cx)
+    }
+
+    /// [`Self::waking`], running `prepare` before each build.
+    pub fn waking_after(
+        state: PanelState,
+        prepare: LazyPrepare,
+        builder: LazyBuilder,
+        cx: &mut App,
+    ) -> Arc<dyn PanelView> {
+        Self::create(state, Some(prepare), builder, TabLife::Waking, cx)
     }
 
     fn create(
         state: PanelState,
+        prepare: Option<LazyPrepare>,
         builder: LazyBuilder,
         life: TabLife,
         cx: &mut App,
@@ -138,6 +166,8 @@ impl LazyPanel {
             inner: None,
             life,
             builder,
+            prepare,
+            preparing: None,
             label,
             icon,
             active: false,
@@ -191,6 +221,7 @@ impl LazyPanel {
         }
         self.state = state;
         self.inner = None;
+        self.preparing = None;
         self.life = TabLife::Sleeping;
         self.failed = false;
         cx.notify();
@@ -199,6 +230,27 @@ impl LazyPanel {
 
     fn request_wake(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.life = TabLife::Waking;
+        let Some(prepare) = self.prepare.clone() else {
+            self.build_next_frame(window, cx);
+            return;
+        };
+        // Asked for again by every render until it is awake.
+        if self.preparing.is_some() {
+            return;
+        }
+        let prepared = prepare(&self.state, cx);
+        self.preparing = Some(cx.spawn_in(window, async move |this, cx| {
+            prepared.await;
+            _ = this.update_in(cx, |panel, window, cx| {
+                if let Some(task) = panel.preparing.take() {
+                    task.detach();
+                    panel.build_next_frame(window, cx);
+                }
+            });
+        }));
+    }
+
+    fn build_next_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         window.on_next_frame(move |window, cx| {
             _ = this.update(cx, |panel, cx| panel.wake_now(window, cx));
