@@ -42,6 +42,20 @@ impl SlotAnchor {
     }
 }
 
+/// The horizontal band a Row-flow strip anchored at `anchor` occupies, as
+/// fractions of the canvas width `(start, end)` measured from the left. A
+/// corner-anchored strip spans from its anchoring edge to the middle, so an
+/// opposing corner strip — a bottom-right against a bottom-left — meets it at
+/// the middle instead of overlapping when both fill up; a centred strip spans
+/// the canvas.
+pub(crate) fn row_strip_band(anchor: SlotAnchor) -> (f32, f32) {
+    match anchor.h() {
+        -1 => (0.0, 0.5),
+        1 => (0.5, 1.0),
+        _ => (0.0, 1.0),
+    }
+}
+
 /// How the cards in one slot line up when there are several.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SlotFlow {
@@ -825,6 +839,24 @@ mod tests {
         assert_eq!(b.origin, point(px(100. + 800. - 200. - 8.), px(50. + 600. - 100. - 8.)));
         let top = Slot::new("t", SlotAnchor::Top, size(px(200.), px(40.))).inset(px(0.), px(8.));
         assert_eq!(top.bounds_in(canvas()).origin, point(px(100. + 300.), px(58.)));
+    }
+
+    #[test]
+    fn opposing_corner_row_strips_meet_at_the_middle_without_overlapping() {
+        // A bottom-left strip owns the left half and a bottom-right strip the
+        // right half: they touch at the middle, so filling both up never makes
+        // them overlap (the viewport's two bottom strips).
+        let left = row_strip_band(SlotAnchor::BottomLeft);
+        let right = row_strip_band(SlotAnchor::BottomRight);
+        assert_eq!(left, (0.0, 0.5));
+        assert_eq!(right, (0.5, 1.0));
+        assert_eq!(left.1, right.0, "they meet at the middle, not past it");
+        // The top corners split the same way.
+        assert_eq!(row_strip_band(SlotAnchor::TopLeft), (0.0, 0.5));
+        assert_eq!(row_strip_band(SlotAnchor::TopRight), (0.5, 1.0));
+        // A centred strip still spans the whole canvas.
+        assert_eq!(row_strip_band(SlotAnchor::Bottom), (0.0, 1.0));
+        assert_eq!(row_strip_band(SlotAnchor::Top), (0.0, 1.0));
     }
 
     #[test]
