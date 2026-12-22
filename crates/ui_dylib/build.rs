@@ -30,10 +30,14 @@ fn main() {
             .filter(|path| path.extension().is_some_and(|ext| ext == "txt"))
             .collect();
         files.sort();
-        // The grammars' own entry points (`tree_sitter_rust`, ...) are C functions of the crates this library links; a
-        // plugin library that calls one (the code editor's mockaco_language) resolves it here. A pattern, so a grammar
-        // the build does not link is not an error.
-        println!("cargo:rustc-link-arg=-Wl,-exported_symbol,_tree_sitter_*");
+        // Grammar entry points that crates outside this library call (mockaco_language calls `tree_sitter_rust`), by
+        // exact name: with only a `_tree_sitter_*` pattern the plugin's symbol stayed undefined (ui_dylib 0.1.2). `-u`
+        // makes ld64 take the definition out of the grammar's static library, and a name it cannot define or export
+        // fails this link, not the plugin's.
+        for name in ["tree_sitter_rust"] {
+            println!("cargo:rustc-link-arg=-Wl,-u,_{name}");
+            println!("cargo:rustc-link-arg=-Wl,-exported_symbol,_{name}");
+        }
         for file in files {
             for line in fs::read_to_string(file).unwrap().lines() {
                 let name = line.trim().split(',').next().unwrap_or_default();
