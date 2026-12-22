@@ -1,8 +1,8 @@
 use std::{cell::OnceCell, time::Duration};
 
 use gpui::{
-    Along, App, Axis, Bounds, Context, EventEmitter, FocusHandle, Focusable, Pixels, Point,
-    ScrollHandle, TouchPhase, px,
+    px, Along, App, Axis, Bounds, Context, EventEmitter, FocusHandle, Focusable, Pixels, Point,
+    ScrollHandle, TouchPhase,
 };
 
 const POINTER_AXIS_LOCK_THRESHOLD: Pixels = px(2.);
@@ -1147,10 +1147,13 @@ impl CarouselState {
         offset
     }
 
+    /// How far the scroll handle can travel along the carousel axis.
+    fn scroll_handle_extent(&self) -> Pixels {
+        self.scroll_handle.max_offset().along(self.axis)
+    }
+
     fn max_snap_offset(&self) -> Pixels {
-        let handle_max = self
-            .primary_offset(self.scroll_handle.max_offset())
-            .max(px(0.));
+        let handle_max = self.scroll_handle_extent().max(px(0.));
         let Some(viewport) = self.geometry.viewport else {
             return handle_max;
         };
@@ -1252,8 +1255,7 @@ impl CarouselState {
     }
 
     fn clamped_offset(&self, value: Pixels) -> Pixels {
-        let max_offset = self.scroll_handle.max_offset();
-        let bound = self.primary_offset(max_offset).max(px(0.));
+        let bound = self.scroll_handle_extent().max(px(0.));
         value.clamp(-bound, px(0.))
     }
 }
@@ -1272,7 +1274,7 @@ impl Focusable for CarouselState {
 mod tests {
     use std::{cell::RefCell, rc::Rc};
 
-    use gpui::{AppContext as _, TestAppContext, point, px};
+    use gpui::{point, px, AppContext as _, TestAppContext};
 
     use super::*;
 

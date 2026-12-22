@@ -1,23 +1,24 @@
 use std::{panic::Location, sync::Arc};
 
 use gpui::{
-    AnyElement, App, Axis, Bounds, ClickEvent, Element, ElementId, Entity, FocusHandle, Focusable,
-    GlobalElementId, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
-    MouseButton, ParentElement, Pixels, Point, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription, Window, div,
-    prelude::FluentBuilder as _, px,
+    div, prelude::FluentBuilder as _, px, Along as _, AnyElement, App, Axis, Bounds, ClickEvent,
+    Element, ElementId, Entity, FocusHandle, Focusable, GlobalElementId, InspectorElementId,
+    InteractiveElement as _, IntoElement, LayoutId, MouseButton, ParentElement, Pixels, Point,
+    RenderOnce, Role, SharedString, SpringConfig, SpringState, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, Subscription, Window,
 };
-use wgpui_base::spring;
+use instant::Instant;
 use rust_i18n::t;
+use wgpui_base::{ElementExt as _, FocusableExt};
 
-use super::{CONTEXT, scroll_mask::CarouselScrollMask, state::CarouselState};
+use super::{scroll_mask::CarouselScrollMask, state::CarouselState, CONTEXT};
 use crate::{
-    AxisExt as _, Disableable as _, ElementExt as _, Selectable as _, Sizable as _, Size,
-    StyledExt as _, ThemeStyled as _,
     actions::{SelectDown, SelectFirst, SelectLast, SelectLeft, SelectRight, SelectUp},
     button::Button,
     icon::IconName,
     theme::ActiveTheme as _,
+    AxisExt as _, Disableable as _, Selectable as _, Sizable as _, Size, StyledExt as _,
+    UiAppearance,
 };
 
 /// A composable carousel root.
@@ -32,6 +33,62 @@ pub struct Carousel {
     accessibility_label: SharedString,
     focus_ring_enabled: bool,
     children: Vec<AnyElement>,
+}
+
+/// Stiffness, damping and mass of the slide motion: close to critically damped.
+const SLIDE_SPRING: SpringConfig = SpringConfig::new(300., 35., 1.);
+
+/// The velocity carried between frames by the sliding track. The position is
+/// the scroll handle's own offset, so a gesture or a silent coordinate rebase
+/// is picked up without telling the spring.
+#[derive(Default)]
+struct OffsetSpring {
+    revision: Option<(usize, usize)>,
+    velocity: f32,
+    last_frame: Option<Instant>,
+}
+
+impl OffsetSpring {
+    /// Returns the next offset and whether another frame is needed.
+    ///
+    /// A new `revision` (first paint, new geometry or a rebase) jumps straight
+    /// to `target`, as does `animate == false`.
+    fn advance(
+        &mut self,
+        revision: (usize, usize),
+        current: f32,
+        target: f32,
+        animate: bool,
+        now: Instant,
+    ) -> (f32, bool) {
+        let fresh = self.revision != Some(revision);
+        self.revision = Some(revision);
+        let elapsed = self
+            .last_frame
+            .map_or(1. / 60., |last| now.duration_since(last).as_secs_f32());
+        let mut state = SpringState {
+            position: current,
+            velocity: self.velocity,
+        };
+
+        if animate && !fresh {
+            let mut remaining = elapsed.min(1. / 15.);
+            while remaining > 0. {
+                let step = remaining.min(1. / 240.);
+                state = SLIDE_SPRING.step(state, target, step);
+                remaining -= step;
+            }
+            if !SLIDE_SPRING.is_settled(state, target, 0.5) {
+                self.velocity = state.velocity;
+                self.last_frame = Some(now);
+                return (state.position, true);
+            }
+        }
+
+        self.velocity = 0.;
+        self.last_frame = None;
+        (target, false)
+    }
 }
 
 struct CarouselStateObserver {
@@ -76,7 +133,7 @@ impl Styled for Carousel {
     }
 }
 
-impl crate::FocusableExt for Carousel {
+impl FocusableExt for Carousel {
     fn focus_ring(mut self, enabled: bool) -> Self {
         self.focus_ring_enabled = enabled;
         self
@@ -125,7 +182,7 @@ impl RenderOnce for Carousel {
             .flex()
             .flex_col()
             .gap_4()
-            .role(Role::Region)
+            .role(Role::List)
             .aria_label(self.accessibility_label)
             .track_focus(&focus_handle.tab_stop(true))
             .key_context(CONTEXT)
@@ -196,9 +253,8 @@ impl RenderOnce for Carousel {
                             .w(size.width)
                             .h(size.height)
                             .border_1()
-                            .border_color(cx.theme().transparent)
-                            .rounded(cx.theme().radius)
-                            .focus_ring_style(window, cx),
+                            .border_color(cx.theme().ring)
+                            .rounded(cx.theme().radius),
                     )
                 })
             })
@@ -392,17 +448,27 @@ impl RenderOnce for CarouselContent {
                 .unwrap_or(current)
         };
         let target = if interacting { current } else { target };
-        let snap_spring = cx.theme().motion_tokens().spring_move.with_epsilon(0.5);
-        let animated = spring(
-            (
-                ("carousel-content", entity_id),
-                SharedString::from(format!("offset-{motion_revision}-{geometry_revision}")),
+        let motion = window.use_keyed_state(
+            ElementId::NamedChild(
+                Arc::new(("carousel-motion", entity_id).into()),
+                "content".into(),
             ),
-            target.as_f32(),
-            snap_spring.with_travel(!interacting),
-            window,
             cx,
+            |_, _| OffsetSpring::default(),
         );
+        let animate = !interacting && !UiAppearance::get(cx).reduced_motion;
+        let (animated, moving) = motion.update(cx, |motion, _| {
+            motion.advance(
+                (motion_revision, geometry_revision),
+                f32::from(current),
+                f32::from(target),
+                animate,
+                Instant::now(),
+            )
+        });
+        if moving {
+            window.request_animation_frame();
+        }
         let mut offset = handle.offset();
         set_axis_value(&mut offset, axis, px(animated));
         set_axis_value(
@@ -569,10 +635,8 @@ impl RenderOnce for CarouselItem {
 
         div()
             .id(self.id)
-            .role(Role::Group)
+            .role(Role::ListItem)
             .aria_label(label)
-            .aria_position_in_set(self.index.saturating_add(1))
-            .aria_size_of_set(count)
             .min_w_0()
             .min_h_0()
             .flex_none()
@@ -749,11 +813,10 @@ fn carousel_control(
                 .outline()
                 .with_size(size)
                 .when(!has_custom_content, |this| this.icon(icon))
-                .accessibility_label(label.clone())
                 .tooltip(label)
                 .disabled(disabled)
                 .absolute()
-                .rounded_full_style(cx)
+                .rounded_full()
                 .when(axis.is_horizontal() && !next, |this| {
                     this.right_full().mr_4().top_0().bottom_0().my_auto()
                 })
@@ -827,7 +890,7 @@ impl RenderOnce for CarouselPagination {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         div()
             .id(self.id)
-            .role(Role::Group)
+            .role(Role::List)
             .aria_label(self.accessibility_label)
             .flex()
             .items_center()
@@ -909,7 +972,7 @@ impl RenderOnce for CarouselPaginationItem {
             .compact()
             .with_size(self.size)
             .selected(selected)
-            .accessibility_label(label)
+            .tooltip(label)
             .disabled(disabled)
             .children(self.children)
             .when(!disabled, |this| {
@@ -965,7 +1028,7 @@ fn snap_offset(handle: &gpui::ScrollHandle, axis: Axis, index: usize) -> Option<
     } else {
         viewport.top() - item.top()
     };
-    let max = axis_value(handle.max_offset(), axis).max(Pixels::ZERO);
+    let max = handle.max_offset().along(axis).max(Pixels::ZERO);
     Some(target.clamp(-max, Pixels::ZERO))
 }
 
@@ -974,8 +1037,37 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     use super::*;
-    use gpui::{AppContext as _, Context, Render, VisualTestContext, point};
+    use gpui::{point, AppContext as _, Context, Render, VisualTestContext};
     use wgpui_base::FocusableExt as _;
+
+    #[test]
+    fn offset_spring_travels_to_the_target_and_jumps_on_a_new_revision() {
+        let start = Instant::now();
+        let mut spring = OffsetSpring::default();
+        assert_eq!(
+            spring.advance((0, 0), 0., -100., true, start),
+            (-100., false)
+        );
+
+        let mut position = -100.;
+        let mut moving = true;
+        let mut frames = 0;
+        while moving && frames < 600 {
+            frames += 1;
+            let now = start + std::time::Duration::from_millis(16 * frames);
+            (position, moving) = spring.advance((0, 0), position, -200., true, now);
+            assert!(frames > 1 || (position < -100. && position > -200.));
+        }
+        assert_eq!((position, moving), (-200., false));
+        assert_eq!(
+            spring.advance((1, 0), position, 0., true, start),
+            (0., false)
+        );
+        assert_eq!(
+            spring.advance((1, 0), 0., -50., false, start),
+            (-50., false)
+        );
+    }
 
     #[test]
     fn axis_helpers_only_change_the_requested_coordinate() {
@@ -1007,11 +1099,9 @@ mod tests {
         let state = cx.update(|cx| cx.new(|_| CarouselState::new(2)));
 
         assert!(Carousel::new("carousel", &state).is_focus_ring_enabled());
-        assert!(
-            !Carousel::new("carousel", &state)
-                .focus_ring(false)
-                .is_focus_ring_enabled()
-        );
+        assert!(!Carousel::new("carousel", &state)
+            .focus_ring(false)
+            .is_focus_ring_enabled());
     }
 
     struct KeyboardHarness {
@@ -1043,7 +1133,7 @@ mod tests {
             let state = state.clone();
             move |_, _| KeyboardHarness { state }
         });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
 
         cx.update(|window, cx| window.focus_next(cx));
         let (primary, secondary) = if axis.is_horizontal() {
@@ -1127,7 +1217,7 @@ mod tests {
                 outer_actions,
             }
         });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
         cx.update(|window, cx| window.focus_next(cx));
 
         cx.simulate_keystrokes("down");
@@ -1157,7 +1247,7 @@ mod tests {
                 let state = state.clone();
                 move |_, _| KeyboardHarness { state }
             });
-            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.update(|window, cx| window.draw(cx).clear());
 
             let (track, first_item, frame_size) = state.read_with(cx, |state, _| {
                 let handle = state.scroll_handle();
@@ -1188,7 +1278,7 @@ mod tests {
             let state = state.clone();
             move |_, _| KeyboardHarness { state }
         });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
         assert!(cx.update(|window, cx| window.focused(cx).is_none()));
 
         cx.simulate_click(point(px(50.), px(50.)), gpui::Modifiers::default());
@@ -1235,7 +1325,7 @@ mod tests {
             let state = state.clone();
             move |_, _| ControlsHarness { state }
         });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
         let selected =
             |cx: &mut VisualTestContext| state.read_with(cx, |state, _| state.selected_index());
         let root_focused = |cx: &mut VisualTestContext| {
@@ -1253,7 +1343,7 @@ mod tests {
         cx.simulate_keystrokes("left");
         cx.update(|window, cx| window.focus_next(cx));
         cx.update(|window, cx| window.focus_next(cx));
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
         let keystroke = gpui::Keystroke::parse("enter").unwrap();
         cx.simulate_event(gpui::KeyDownEvent {
             keystroke: keystroke.clone(),
