@@ -14,6 +14,8 @@
 //! Prompts about the whole window (closing it, quitting) are not for this:
 //! use a [`crate::modal::Modal`].
 
+use std::rc::Rc;
+
 use gpui::{
     div, px, App, AppContext as _, Context, Div, Empty, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, KeyBinding, MouseButton, ParentElement as _, Render,
@@ -24,7 +26,9 @@ use rust_i18n::t;
 use crate::{
     actions::{Cancel, Confirm},
     button::{Button, ButtonVariant, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme as _,
+    h_flex,
+    modal::ModalButtonProps,
+    v_flex, ActiveTheme as _, ContextModal as _,
 };
 
 const CONTEXT: &str = "ConfirmPrompt";
@@ -65,6 +69,66 @@ impl Confirmation {
             cancel_text: None,
             danger: false,
         }
+    }
+
+    /// Throwing away the unsaved changes to `names` (files or tabs): the
+    /// prompt of every close, reload and revert that would lose some.
+    pub fn discard_unsaved(names: &[SharedString]) -> Self {
+        let names = names
+            .iter()
+            .map(|name| name.as_ref())
+            .collect::<Vec<_>>()
+            .join(", ");
+        Self::new(t!("Discard.Title"))
+            .message(t!("Discard.Message", names = names))
+            .ok_text(t!("Discard.Ok"))
+            .danger()
+    }
+
+    /// The title, as shown.
+    pub fn title(&self) -> &SharedString {
+        &self.title
+    }
+
+    /// The message, as shown.
+    pub fn text(&self) -> Option<&SharedString> {
+        self.message.as_ref()
+    }
+
+    /// Ask about the whole window (closing it, quitting) in a modal, and run
+    /// `on_confirm` if the answer is yes. The window's root view must render
+    /// `Root::render_modal_layer`. Nothing is asked while a modal is open.
+    pub fn ask_window(
+        self,
+        window: &mut Window,
+        cx: &mut App,
+        on_confirm: impl Fn(&mut Window, &mut App) + 'static,
+    ) {
+        if window.has_active_modal(cx) {
+            return;
+        }
+        let on_confirm: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(on_confirm);
+        window.open_modal(cx, move |modal, _, _| {
+            let mut buttons = ModalButtonProps::default().ok_variant(self.ok_variant());
+            if let Some(text) = &self.ok_text {
+                buttons = buttons.ok_text(text.clone());
+            }
+            if let Some(text) = &self.cancel_text {
+                buttons = buttons.cancel_text(text.clone());
+            }
+            let on_confirm = on_confirm.clone();
+            modal
+                .confirm()
+                .title(div().child(self.title.clone()))
+                .button_props(buttons)
+                .children(self.message.clone().map(|message| div().child(message)))
+                .on_ok(move |_, window, cx| {
+                    let on_confirm = on_confirm.clone();
+                    // Deferred: the modal closes itself first.
+                    window.defer(cx, move |window, cx| on_confirm(window, cx));
+                    true
+                })
+        });
     }
 
     /// What happens on confirming.
