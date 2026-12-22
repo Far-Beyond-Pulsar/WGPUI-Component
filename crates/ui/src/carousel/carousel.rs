@@ -1043,7 +1043,7 @@ mod tests {
             let state = state.clone();
             move |_, _| KeyboardHarness { state }
         });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
 
         cx.update(|window, cx| window.focus_next(cx));
         let (primary, secondary) = if axis.is_horizontal() {
@@ -1127,7 +1127,7 @@ mod tests {
                 outer_actions,
             }
         });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
         cx.update(|window, cx| window.focus_next(cx));
 
         cx.simulate_keystrokes("down");
@@ -1157,7 +1157,7 @@ mod tests {
                 let state = state.clone();
                 move |_, _| KeyboardHarness { state }
             });
-            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.update(|window, cx| window.draw(cx).clear());
 
             let (track, first_item, frame_size) = state.read_with(cx, |state, _| {
                 let handle = state.scroll_handle();
@@ -1188,7 +1188,7 @@ mod tests {
             let state = state.clone();
             move |_, _| KeyboardHarness { state }
         });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
         assert!(cx.update(|window, cx| window.focused(cx).is_none()));
 
         cx.simulate_click(point(px(50.), px(50.)), gpui::Modifiers::default());
@@ -1235,7 +1235,7 @@ mod tests {
             let state = state.clone();
             move |_, _| ControlsHarness { state }
         });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
         let selected =
             |cx: &mut VisualTestContext| state.read_with(cx, |state, _| state.selected_index());
         let root_focused = |cx: &mut VisualTestContext| {
@@ -1253,7 +1253,7 @@ mod tests {
         cx.simulate_keystrokes("left");
         cx.update(|window, cx| window.focus_next(cx));
         cx.update(|window, cx| window.focus_next(cx));
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
         let keystroke = gpui::Keystroke::parse("enter").unwrap();
         cx.simulate_event(gpui::KeyDownEvent {
             keystroke: keystroke.clone(),

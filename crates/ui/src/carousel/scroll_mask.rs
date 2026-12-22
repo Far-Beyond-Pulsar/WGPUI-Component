@@ -326,7 +326,7 @@ mod tests {
             move |_, _| ButtonDragHarness { state, clicks }
         });
         let cx: &mut VisualTestContext = cx;
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
 
         cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
         assert_eq!(clicks.get(), 1);
@@ -351,7 +351,7 @@ mod tests {
         );
         assert_eq!(clicks.get(), 0);
 
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
         cx.simulate_click(point(px(10.), px(10.)), Modifiers::default());
         assert_eq!(clicks.get(), 1);
     }
@@ -399,7 +399,7 @@ mod tests {
                 outer_handle,
             }
         });
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
         (outer_handle, cx)
     }
 

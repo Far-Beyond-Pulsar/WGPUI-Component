@@ -758,7 +758,7 @@ mod tests {
             Root::new(view, window, cx)
         });
         cx.simulate_resize(window_size);
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
         cx
     }
 
@@ -769,8 +769,8 @@ mod tests {
         cx.update(|window, cx| window.open_dialog(cx, build));
         cx.run_until_parked();
         // One frame mounts the layer, the next paints it at rest.
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear());
+        cx.update(|window, cx| window.draw(cx).clear());
     }
 
     fn surface(cx: &mut VisualTestContext, layer_ix: usize) -> Bounds<Pixels> {
