@@ -76,6 +76,7 @@ pub mod clipboard;
 #[cfg(not(target_family = "wasm"))]
 pub mod code_editor; // Studio-quality virtualized code editor
 pub mod color_picker;
+pub mod confirm; // Panel-scoped confirmation prompts
 pub mod description_list;
 pub mod divider;
 pub mod dock;
