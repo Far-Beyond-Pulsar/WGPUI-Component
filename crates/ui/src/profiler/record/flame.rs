@@ -1069,6 +1069,7 @@ impl MergeRun {
             },
             element_type: None,
             element_source: None,
+            element: None,
         }
     }
 }
@@ -1301,6 +1302,7 @@ mod tests {
             gpu_pass_kind: None,
             element_type: None,
             element_source: None,
+            element: None,
         }
     }
 
@@ -1388,6 +1390,7 @@ mod tests {
             gpu_pass_kind: None,
             element_type: None,
             element_source: None,
+            element: None,
         }
     }
 
@@ -1441,6 +1444,7 @@ mod tests {
                 gpu_pass_kind: None,
                 element_type: None,
                 element_source: None,
+                element: None,
             },
             tiny_bar(20_010, 0, SpanCategory::ElementPaint),
         ];
@@ -1477,6 +1481,7 @@ mod tests {
                 gpu_pass_kind: None,
                 element_type: None,
                 element_source: None,
+                element: None,
             },
             FlameBar {
                 label: "b".into(),
@@ -1489,6 +1494,7 @@ mod tests {
                 gpu_pass_kind: None,
                 element_type: None,
                 element_source: None,
+                element: None,
             },
         ];
         let merged =
