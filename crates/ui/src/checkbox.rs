@@ -161,7 +161,9 @@ pub(crate) fn checkbox_check_icon(
             if !disabled && checked != *toggle_state.read(cx) {
                 let duration = Duration::from_secs_f64(0.25);
                 cx.spawn({
-                    let toggle_state = toggle_state.clone();
+                    // Weak: a pending timer must not keep the element state alive
+                    // after its window.
+                    let toggle_state = toggle_state.downgrade();
                     async move |cx| {
                         cx.background_executor().timer(duration).await;
                         _ = toggle_state.update(cx, |this, _| *this = checked);
