@@ -78,7 +78,7 @@ smallvec = "1"
 toml = "0.8"
 tracing = "0.1"
 uuid = { version = "1", features = ["v4"] }
-wgpu = { version = "30", default-features = false, optional = true }
+wgpu = { version = "31", default-features = false, optional = true }
 bytemuck = { version = "1.24", features = ["derive"], optional = true }
 
 aho-corasick   = "1.1"
