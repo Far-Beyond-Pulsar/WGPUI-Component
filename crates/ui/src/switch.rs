@@ -155,7 +155,9 @@ impl RenderOnce for Switch {
                                     if !crate::UiAppearance::get(cx).reduced_motion && !self.disabled && *prev_checked != checked {
                                         let duration = Duration::from_secs_f64(0.15);
                                         cx.spawn({
-                                            let toggle_state = toggle_state.clone();
+                                            // Weak: a pending timer must not keep the
+                                            // element state alive after its window.
+                                            let toggle_state = toggle_state.downgrade();
                                             async move |cx| {
                                                 cx.background_executor().timer(duration).await;
                                                 _ = toggle_state
@@ -220,5 +222,37 @@ impl RenderOnce for Switch {
         } else {
             element.into_any_element()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Context, Render, TestAppContext};
+
+    use super::*;
+
+    struct Harness {
+        on: bool,
+    }
+
+    impl Render for Harness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Switch::new("switch").checked(self.on)
+        }
+    }
+
+    /// Flipping the switch starts a timer for the end of the motion. The test
+    /// ends before it fires, and the leak check at exit fails if the timer
+    /// holds the switch's state.
+    #[gpui::test]
+    fn a_pending_motion_does_not_keep_the_switch_alive(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (view, cx) = cx.add_window_view(|_, _| Harness { on: false });
+        cx.update(|window, cx| window.draw(cx).clear());
+        view.update(cx, |harness, cx| {
+            harness.on = true;
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear());
     }
 }
