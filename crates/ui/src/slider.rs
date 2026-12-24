@@ -2,9 +2,9 @@ use std::ops::Range;
 
 use crate::{h_flex, tooltip::Tooltip, ActiveTheme, AxisExt, StyledExt};
 use gpui::{
-    canvas, div, prelude::FluentBuilder as _, px, Along, App, AppContext as _, Axis, Background,
-    Bounds, Context, Corners, DragMoveEvent, Empty, Entity, EntityId, EventEmitter, Hsla,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
+    canvas, div, prelude::FluentBuilder as _, px, relative, Along, App, AppContext as _, Axis,
+    Background, Bounds, Context, Corners, DragMoveEvent, Empty, Entity, EntityId, EventEmitter,
+    Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
     Point, Render, RenderOnce, StatefulInteractiveElement as _, StyleRefinement, Styled, TextColor,
     Window,
 };
@@ -298,7 +298,7 @@ impl Slider {
     #[allow(clippy::too_many_arguments)]
     fn render_thumb(
         &self,
-        start_pos: Pixels,
+        place: f32,
         is_start: bool,
         bar_color: Background,
         _thumb_color: TextColor,
@@ -318,12 +318,13 @@ impl Slider {
 
         div()
             .id(id)
+            .debug_selector(|| "slider-thumb".into())
             .absolute()
             .when(axis.is_horizontal(), |this| {
-                this.top(px(-5.)).left(start_pos).ml(-px(8.))
+                this.top(px(-5.)).left(relative(place)).ml(-px(8.))
             })
             .when(axis.is_vertical(), |this| {
-                this.bottom(start_pos).left(px(-5.)).mb(-px(8.))
+                this.bottom(relative(place)).left(px(-5.)).mb(-px(8.))
             })
             .flex()
             .items_center()
@@ -390,9 +391,9 @@ impl RenderOnce for Slider {
         let axis = self.axis;
         let state = self.state.read(cx);
         let is_range = state.value().is_range();
-        let bar_size = state.bounds.size.along(axis);
-        let bar_start = state.percentage.start * bar_size;
-        let bar_end = state.percentage.end * bar_size;
+        // Parts of the bar, not pixels: how long it is, is not known before it
+        // is first laid out.
+        let (bar_start, bar_end) = (state.percentage.start, state.percentage.end);
         let rem_size = window.rem_size();
 
         let bar_color = self
@@ -454,7 +455,8 @@ impl RenderOnce for Slider {
                                         } else {
                                             state.bounds.bottom() - e.position.y
                                         };
-                                        let center = (bar_end - bar_start) / 2.0 + bar_start;
+                                        let length = state.bounds.size.along(axis);
+                                        let center = (bar_start + bar_end) / 2.0 * length;
                                         is_start = inner_pos < center;
                                     }
 
@@ -485,10 +487,14 @@ impl RenderOnce for Slider {
                                 div()
                                     .absolute()
                                     .when(axis.is_horizontal(), |this| {
-                                        this.h_full().left(bar_start).right(bar_size - bar_end)
+                                        this.h_full()
+                                            .left(relative(bar_start))
+                                            .right(relative(1.0 - bar_end))
                                     })
                                     .when(axis.is_vertical(), |this| {
-                                        this.w_full().bottom(bar_start).top(bar_size - bar_end)
+                                        this.w_full()
+                                            .bottom(relative(bar_start))
+                                            .top(relative(1.0 - bar_end))
                                     })
                                     .bg(bar_color)
                                     .rounded_full(),
@@ -524,5 +530,39 @@ impl RenderOnce for Slider {
                             }),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{size, Context, Render, TestAppContext};
+
+    use super::*;
+
+    struct Harness {
+        slider: Entity<SliderState>,
+    }
+
+    impl Render for Harness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(Slider::new(&self.slider))
+        }
+    }
+
+    /// A slider is drawn before its bar was ever measured, and often only
+    /// once: its thumb is where its value says from the first frame.
+    #[gpui::test]
+    fn the_first_frame_shows_the_value(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|_, cx| Harness {
+            slider: cx.new(|_| SliderState::new().default_value(25.0)),
+        });
+        cx.simulate_resize(size(px(400.0), px(100.0)));
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear();
+        });
+        let thumb = cx.debug_bounds("slider-thumb").expect("a thumb");
+        assert_eq!(thumb.center().x, px(100.0));
     }
 }
