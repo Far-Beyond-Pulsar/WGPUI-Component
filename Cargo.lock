@@ -2752,6 +2752,7 @@ dependencies = [
  "ctor",
  "derive_more 2.1.1",
  "device_query",
+ "dispatch2",
  "etagere",
  "flume",
  "font-kit",
@@ -2793,7 +2794,6 @@ dependencies = [
  "rfd",
  "schemars",
  "seahash",
- "semver",
  "serde",
  "serde_json",
  "slotmap",
@@ -2825,7 +2825,7 @@ dependencies = [
 [[package]]
 name = "gpui-ce"
 version = "1.0.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/WGPUI?rev=e31d21be78c3388f4c59330ec8ba2e84420f33fc#e31d21be78c3388f4c59330ec8ba2e84420f33fc"
+source = "git+https://github.com/Far-Beyond-Pulsar/WGPUI?rev=363a5f2e031619f22c3975846bc7b3b43179f2d9#e31d21be78c3388f4c59330ec8ba2e84420f33fc"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -8257,7 +8257,7 @@ dependencies = [
  "env_logger",
  "getrandom 0.3.4",
  "getrandom 0.4.3",
- "gpui-ce 1.0.0 (git+https://github.com/Far-Beyond-Pulsar/WGPUI?rev=e31d21be78c3388f4c59330ec8ba2e84420f33fc)",
+ "gpui-ce 1.0.0 (git+https://github.com/Far-Beyond-Pulsar/WGPUI?rev=363a5f2e031619f22c3975846bc7b3b43179f2d9)",
  "gpui_sum_tree",
  "html5ever 0.39.0",
  "image",
