@@ -14,7 +14,7 @@ edition = "2021"
 [workspace.dependencies]
 gpui-ce = {
     git = "https://github.com/Far-Beyond-Pulsar/WGPUI",
-    rev = "151672328367d9cf7bffef122e4471cc0016e9f6"
+    rev = "363a5f2e031619f22c3975846bc7b3b43179f2d9"
 }
 ui-macros = { path = "crates/ui-macros" }
 
@@ -46,7 +46,7 @@ smol          = "2"
 toml          = "0.8"
 tracing       = "0.1"
 uuid          = { version = "1", features = ["v4"] }
-wgpu          = { version = "30", default-features = false }
+wgpu          = { version = "31", default-features = false }
 bytemuck      = { version = "1.24", features = ["derive"] }
 getrandom_03  = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
 getrandom_04  = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
