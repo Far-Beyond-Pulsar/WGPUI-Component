@@ -467,6 +467,9 @@ impl TabPanel {
         cx: &mut Context<Self>,
     ) {
         let entity_id = panel.view().entity_id();
+        if self.panels.iter().any(|p| p.view() == panel.view()) {
+            panel.on_removed(window, cx);
+        }
         self.detach_panel(panel, window, cx);
         self.remove_self_if_empty(window, cx);
         cx.emit(PanelEvent::TabClosed(entity_id));
@@ -606,6 +609,8 @@ impl TabPanel {
                 move |window, cx| {
                     _ = dock_area.update(cx, |this, cx| {
                         this.remove_panel_from_all_docks(tab_panel, window, cx);
+                        // The tile itself is gone only now.
+                        this.prune_items(cx);
                     });
                 }
             });
@@ -646,6 +651,7 @@ impl TabPanel {
         };
 
         self.panels.remove(removed_ix);
+        self.forget_detached_panels(window, cx);
 
         if self.panels.is_empty() {
             self.active_ix = 0;
@@ -677,6 +683,16 @@ impl TabPanel {
             self.active_ix = self.panels.len() - 1;
             self.schedule_active_sync(window, cx);
         }
+    }
+
+    /// Have the dock area drop its own handles to panels no longer in their
+    /// group, so a closed panel is released. Deferred: the dock area, a dock
+    /// or this group may be updating now.
+    fn forget_detached_panels(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let dock_area = self.dock_area.clone();
+        window.defer(cx, move |_, cx| {
+            _ = dock_area.update(cx, |dock_area, cx| dock_area.prune_items(cx));
+        });
     }
 
     /// Check to remove self from the parent StackPanel, if there is no panel left
