@@ -54,6 +54,7 @@ List.search_placeholder: "Rechercher..."
 
 # Settings
 Settings.search_placeholder: "Rechercher dans les paramètres..."
+Settings.Reset All: "Tout réinitialiser"
 
 # Profiler
 Profiler.FPS: "FPS"
