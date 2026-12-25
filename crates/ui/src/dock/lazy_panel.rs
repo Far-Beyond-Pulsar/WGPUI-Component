@@ -430,6 +430,12 @@ impl Panel for LazyPanel {
         }
     }
 
+    fn on_removed(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(inner) = &self.inner {
+            inner.on_removed(window, cx);
+        }
+    }
+
     fn set_zoomed(&mut self, zoomed: bool, window: &mut Window, cx: &mut App) {
         if let Some(inner) = &self.inner {
             inner.set_zoomed(zoomed, window, cx);

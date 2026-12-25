@@ -500,6 +500,28 @@ impl DockItem {
         }
     }
 
+    /// Drop the handles in `Tabs::items` and `Tiles::items` that their view no
+    /// longer shows. `items` is otherwise never read back from the views, so it
+    /// would keep a closed panel, and its tasks, alive.
+    pub(crate) fn prune(&mut self, cx: &App) {
+        match self {
+            Self::Tabs { items, view, .. } => {
+                let shown = &view.read(cx).panels;
+                items.retain(|item| shown.iter().any(|panel| panel.view() == item.view()));
+            }
+            Self::Split { items, .. } => items.iter_mut().for_each(|item| item.prune(cx)),
+            Self::Tiles { items, view } => {
+                let shown = &view.read(cx).panels;
+                items.retain(|item| {
+                    shown
+                        .iter()
+                        .any(|tile| tile.panel.view() == item.panel.view())
+                });
+            }
+            Self::Panel { .. } => {}
+        }
+    }
+
     pub fn set_collapsed(&self, collapsed: bool, window: &mut Window, cx: &mut App) {
         match self {
             DockItem::Tabs { view, .. } => {
@@ -1034,6 +1056,17 @@ impl DockArea {
             }
         }
         cx.notify();
+    }
+
+    /// [`DockItem::prune`] the center and every dock.
+    pub(crate) fn prune_items(&mut self, cx: &mut Context<Self>) {
+        self.items.prune(cx);
+        for dock in [&self.left_dock, &self.right_dock, &self.bottom_dock]
+            .into_iter()
+            .flatten()
+        {
+            dock.update(cx, |dock, cx| dock.panel.prune(cx));
+        }
     }
 
     /// Remove a panel from all docks.
