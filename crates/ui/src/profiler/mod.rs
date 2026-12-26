@@ -20,6 +20,8 @@
 //! uses for style-editor state) so capture sessions, replay cursors, and
 //! poll tasks survive across re-renders of the outer `Inspector` panel.
 //!
+//! Clicking a flame chart bar selects its element in the Inspector (`select`).
+//!
 //! # Documented deferrals
 //!
 //! - **UI tree → Elements/Styles/Layout cross-wiring.** The per-request
@@ -50,12 +52,14 @@ use std::{collections::HashSet, ops::Range, rc::Rc, sync::Arc, time::Duration};
 
 use gpui::{
     canvas, div, img, point, prelude::FluentBuilder as _, px, size, uniform_list, wgpu_surface,
-    AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, DeepCaptureDrawCall,
+    AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClickEvent, Context,
+    DeepCaptureDrawCall,
     DeepCaptureReplay, DragMoveEvent, DrawCallResourceStatus, Empty, Entity, FontWeight, Global,
     ImageSource, Inspector, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, RenderImage,
     ScrollWheelEvent, SharedString, StatefulInteractiveElement as _, Styled, Subscription, Task,
-    Timer, UiElementNode, UiTreeReplay, Window, WindowBounds, WindowDecorations, WindowHandle,
+    Timer, UiElementNode, UiTreeReplay, WeakEntity, Window, WindowBounds, WindowDecorations,
+    WindowHandle,
     WindowKind, WindowOptions,
 };
 // `wgpu` and `bytemuck` are used fully-qualified below (both are direct,
@@ -89,6 +93,9 @@ use crate::{
 /// tabs. See `record::RecordState`'s own doc comment for how the pieces
 /// compose and `record`'s module doc for the file layout.
 mod record;
+mod select;
+
+use select::SpanElement;
 
 /// How many 50ms polls to wait for an on-demand capture (`DeepCapture`/
 /// `UiTreeCapture`) to complete before giving up and surfacing a timeout.
@@ -322,7 +329,11 @@ impl Render for ProfilerPanDrag {
 /// `render_tab_content` match arm.
 pub(crate) fn render_profiler_tab(window: &mut Window, cx: &mut Context<Inspector>) -> AnyElement {
     let panel = profiler_panel(window, cx);
-    panel.update(cx, |state, cx| state.render(window, cx))
+    let inspector = cx.entity().downgrade();
+    panel.update(cx, |state, cx| {
+        state.inspector = Some((inspector, window.window_handle()));
+        state.render(window, cx)
+    })
 }
 
 struct ProfilerGlobal(Entity<ProfilerPanel>);
@@ -385,6 +396,7 @@ struct SelectedSpan {
     duration_ns: u32,
     element_type: Option<SharedString>,
     element_source: Option<SharedString>,
+    element: Option<SpanElement>,
 }
 
 enum DeepCapturePreview {
@@ -429,6 +441,11 @@ pub struct ProfilerPanel {
     capture_error: Option<SharedString>,
     selected_frame: usize,
     selected_span: Option<SelectedSpan>,
+    // The Inspector this tab was last drawn in, and its window.
+    inspector: Option<(WeakEntity<Inspector>, AnyWindowHandle)>,
+    // Whether the selected span's element could be selected there; `None`
+    // until that was tried.
+    element_selected: Option<bool>,
     search_input: Entity<InputState>,
     flame_search: SharedString,
 
@@ -568,6 +585,8 @@ impl ProfilerPanel {
             capture_error: None,
             selected_frame: 0,
             selected_span: None,
+            inspector: None,
+            element_selected: None,
             search_input,
             flame_search: SharedString::default(),
 
@@ -1570,8 +1589,35 @@ impl ProfilerPanel {
             duration_ns: hit.bar.duration_ns,
             element_type: hit.bar.element_type.clone(),
             element_source: hit.bar.element_source.clone(),
+            element: hit.bar.element,
         });
+        self.element_selected = None;
+        if let Some(element) = hit.bar.element {
+            self.select_element(element, cx);
+        }
         cx.notify();
+    }
+
+    /// Selects `element` in the Inspector, once this click has been handled
+    /// (the window and the Inspector are both free by then).
+    fn select_element(&mut self, element: SpanElement, cx: &mut Context<Self>) {
+        let Some((inspector, window_handle)) = self.inspector.clone() else {
+            return;
+        };
+        let panel = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let result = window_handle.update(cx, |_, window, cx| {
+                inspector.update(cx, |inspector, cx| {
+                    cx.notify();
+                    select::select_in_inspector(inspector, element, window)
+                })
+            });
+            let selected = matches!(result, Ok(Ok(true)));
+            _ = panel.update(cx, |panel, cx| {
+                panel.element_selected = Some(selected);
+                cx.notify();
+            });
+        });
     }
 
     fn render_selected_span_details(&self, span: &SelectedSpan, cx: &Context<Self>) -> AnyElement {
@@ -1595,6 +1641,15 @@ impl ProfilerPanel {
             list = list.child("Source", source, 1);
         }
 
+        let inspector_note = match (span.element, self.element_selected) {
+            (Some(_), Some(true)) => Some("Selected in the Inspector."),
+            (Some(_), Some(false)) => Some("Not selected: the element is no longer on screen."),
+            (None, _) if span.element_type.is_some() => {
+                Some("This element has no id, so the Inspector does not list it.")
+            }
+            _ => None,
+        };
+
         v_flex()
             .gap_1()
             .p_2()
@@ -1608,6 +1663,14 @@ impl ProfilerPanel {
                     .child(span.name.clone()),
             )
             .child(list)
+            .when_some(inspector_note, |this, note| {
+                this.child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(note),
+                )
+            })
             .into_any_element()
     }
 
@@ -3496,6 +3559,8 @@ pub(crate) struct FlameBar {
     pub(crate) gpu_pass_kind: Option<gpui::GpuPassKind>,
     pub(crate) element_type: Option<SharedString>,
     pub(crate) element_source: Option<SharedString>,
+    /// What identifies the element to the Inspector, if it can be selected.
+    pub(crate) element: Option<SpanElement>,
 }
 
 impl FlameBar {
@@ -3512,6 +3577,10 @@ impl FlameBar {
                 .element
                 .and_then(|e| e.source_location)
                 .map(|(file, line)| SharedString::from(format!("{file}:{line}"))),
+            element: span
+                .element
+                .as_ref()
+                .and_then(SpanElement::from_attribution),
         }
     }
 
@@ -3525,6 +3594,7 @@ impl FlameBar {
             gpu_pass_kind: Some(span.pass_kind),
             element_type: None,
             element_source: None,
+            element: None,
         }
     }
 
@@ -4489,6 +4559,7 @@ mod tests {
             gpu_pass_kind: None,
             element_type: None,
             element_source: None,
+            element: None,
         };
         assert_eq!(cpu_bar.category_label().to_string(), "ElementPaint");
 
@@ -4501,6 +4572,7 @@ mod tests {
             gpu_pass_kind: Some(gpui::GpuPassKind::Main),
             element_type: None,
             element_source: None,
+            element: None,
         };
         assert_eq!(gpu_bar.category_label().to_string(), "GPU: Main");
 
@@ -4513,6 +4585,7 @@ mod tests {
             gpu_pass_kind: None,
             element_type: None,
             element_source: None,
+            element: None,
         };
         assert_eq!(unknown_bar.category_label().to_string(), "—");
     }
@@ -4557,6 +4630,7 @@ mod tests {
                 gpu_pass_kind: None,
                 element_type: Some("Div".into()),
                 element_source: Some("profiler.rs:1".into()),
+                element: None,
             });
             start_ns += duration_ns as u64;
         }
@@ -4574,6 +4648,7 @@ mod tests {
                 gpu_pass_kind: Some(gpui::GpuPassKind::Main),
                 element_type: None,
                 element_source: None,
+                element: None,
             });
             gpu_start_ns += duration_ns as u64;
         }
@@ -4703,6 +4778,7 @@ mod tests {
             gpu_pass_kind: None,
             element_type: None,
             element_source: None,
+            element: None,
         }
     }
 
@@ -4742,6 +4818,59 @@ mod tests {
             width,
             top: depth as f32 * FLAME_ROW_HEIGHT,
         }
+    }
+
+    #[test]
+    fn bar_screen_rect_follows_the_zoomed_window() {
+        let bar = sample_flame_bar("a", 0, 500_000, 250_000);
+        // Window 250..750 us on 1000 px: 2 px per us.
+        let (x, width) = bar_screen_rect(&bar, 250_000.0, 500_000.0, 1000.0);
+        assert_eq!((x, width), (500.0, 500.0));
+        // A bar starting before the window starts left of the chart.
+        let (x, _) = bar_screen_rect(&bar, 750_000.0, 500_000.0, 1000.0);
+        assert_eq!(x, -500.0);
+    }
+
+    fn sample_frame() -> gpui::FrameCapture {
+        gpui::FrameCapture {
+            frame_index: 0,
+            window_id: 0,
+            cpu_spans: Vec::new(),
+            background_spans: Vec::new(),
+            diagnostics: Vec::new(),
+            gpu_spans: Vec::new(),
+            gpu_spans_finalized: true,
+            gpu_spans_truncated: false,
+            frame_start_ns: 0,
+            frame_end_ns: 100,
+            cpu_gpu_submit_ns: None,
+            cpu_gpu_fence_observed_ns: None,
+            counters: Default::default(),
+        }
+    }
+
+    #[test]
+    fn build_flame_lanes_puts_each_thread_in_a_lane_as_deep_as_its_spans() {
+        let span = |depth: u16, thread: u64| gpui::CpuSpan {
+            name: gpui::SpanName::Static("span"),
+            category: gpui::SpanCategory::UserDefined,
+            depth,
+            start_ns: 10,
+            duration_ns: 5,
+            thread_id: gpui::ThreadKey::from_raw(thread),
+            element: None,
+        };
+        let mut frame = sample_frame();
+        frame.cpu_spans = vec![span(0, 1), span(2, 1), span(1, 1)];
+        frame.background_spans = vec![span(0, 2), span(1, 3), span(0, 3)];
+
+        let lanes = build_flame_lanes(&frame);
+        let shape: Vec<(usize, u16)> = lanes
+            .iter()
+            .map(|lane| (lane.bars.len(), lane.max_depth))
+            .collect();
+        assert_eq!(shape, vec![(3, 2), (1, 0), (2, 1)]);
+        assert_eq!(lanes[0].bars[1].depth, 2);
     }
 
     #[test]

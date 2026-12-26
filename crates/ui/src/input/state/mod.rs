@@ -21,3 +21,6 @@ pub(in crate::input) use core::{LastLayout, CONTEXT};
 mod value_sync_tests;
 #[cfg(test)]
 mod fixed_height_tests;
+
+#[cfg(test)]
+mod selection_tests;

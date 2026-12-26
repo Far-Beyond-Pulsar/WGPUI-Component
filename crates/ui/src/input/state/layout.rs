@@ -140,6 +140,7 @@ impl InputState {
             .map(|layout| layout.line_height)
             .unwrap_or(window.line_height());
 
+        let old_offset = self.scroll_handle.offset();
         // If shift is held and soft_wrap is off, scroll horizontally
         if event.modifiers.shift && !self.soft_wrap {
             let delta = event.delta.pixel_delta(line_height);
@@ -153,7 +154,7 @@ impl InputState {
         }
         self.diagnostic_popover = None;
 
-        if self.mode.is_multi_line() {
+        if self.scroll_handle.offset() != old_offset {
             cx.stop_propagation();
         }
     }

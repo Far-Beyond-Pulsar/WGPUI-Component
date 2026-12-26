@@ -1,20 +1,101 @@
-use std::rc::Rc;
+use std::{ops::Range, rc::Rc};
 
 use gpui::{
-    App, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, StyleRefinement, Styled,
-    Window, prelude::FluentBuilder, px,
+    div, prelude::FluentBuilder, px, App, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement, RenderOnce, SharedString, StyleRefinement, Styled, Window,
 };
 use rust_i18n::t;
 
-use wgpui_base::{Pagination as BasePagination, PaginationItem as PageItem, PaginationState};
-
 use crate::{
-    Disableable, Icon, Sizable, Size, StyledExt,
     button::{Button, ButtonVariants},
     h_flex,
     icon::IconName,
     menu::{DropdownMenu as _, PopupMenuItem},
+    Disableable, Icon, Sizable, Size, StyledExt as _,
 };
+
+/// A visible destination in the pagination control.
+#[derive(Debug, Clone, Eq, PartialEq)]
+enum PageItem {
+    Page(usize),
+    Ellipsis(Range<usize>),
+}
+
+type PageChangeHandler = Rc<dyn Fn(&usize, &mut Window, &mut App)>;
+
+/// The page arithmetic and change guards shared by every button.
+#[derive(Clone)]
+struct PaginationState {
+    current_page: usize,
+    total_pages: usize,
+    visible_pages: usize,
+    disabled: bool,
+    on_change: Option<PageChangeHandler>,
+}
+
+impl PaginationState {
+    fn previous_page(&self) -> Option<usize> {
+        (!self.disabled && self.current_page > 1).then(|| self.current_page - 1)
+    }
+
+    fn next_page(&self) -> Option<usize> {
+        (!self.disabled && self.current_page < self.total_pages).then(|| self.current_page + 1)
+    }
+
+    fn request_page(&self, page: usize, window: &mut Window, cx: &mut App) {
+        if self.disabled || page == self.current_page || !(1..=self.total_pages).contains(&page) {
+            return;
+        }
+
+        if let Some(on_change) = &self.on_change {
+            on_change(&page, window, cx);
+        }
+    }
+
+    fn items(&self) -> Vec<PageItem> {
+        calculate_items(self.current_page, self.total_pages, self.visible_pages)
+    }
+}
+
+fn calculate_items(current: usize, total: usize, max_visible: usize) -> Vec<PageItem> {
+    if total <= 1 {
+        return vec![];
+    }
+
+    let max_visible = max_visible.max(5);
+    if total <= max_visible {
+        return (1..=total).map(PageItem::Page).collect();
+    }
+
+    let mut pages = vec![PageItem::Page(1)];
+    let side_pages = (max_visible - 3) / 2;
+    let start = if current <= side_pages + 1 {
+        2
+    } else if current > total - side_pages - 1 {
+        total - side_pages - 1
+    } else {
+        current - side_pages
+    };
+
+    if start > 2 {
+        pages.push(PageItem::Ellipsis(2..start));
+    }
+
+    let end = if current >= total - side_pages {
+        total - 1
+    } else if current <= side_pages + 1 {
+        side_pages + 2
+    } else {
+        current + side_pages
+    };
+
+    pages.extend((start..=end).map(PageItem::Page));
+    if end < total - 1 {
+        pages.push(PageItem::Ellipsis(end + 1..total));
+    }
+    pages.push(PageItem::Page(total));
+    pages
+}
 
 /// Pagination with page navigation, next and previous links.
 #[derive(IntoElement)]
@@ -97,10 +178,18 @@ impl Pagination {
     }
 
     fn render_nav_button(&self, state: &PaginationState, is_prev: bool) -> Button {
-        let (id, label, icon) = if is_prev {
-            ("prev", t!("Pagination.previous"), IconName::ChevronLeft)
+        let (id, label) = if is_prev {
+            ("prev", t!("Pagination.previous"))
         } else {
-            ("next", t!("Pagination.next"), IconName::ChevronRight)
+            ("next", t!("Pagination.next"))
+        };
+        let label = SharedString::from(label.to_string());
+        let icon = move || {
+            if is_prev {
+                IconName::ChevronLeft
+            } else {
+                IconName::ChevronRight
+            }
         };
 
         let target_page = if is_prev {
@@ -115,7 +204,7 @@ impl Pagination {
             .with_size(self.size)
             .disabled(target_page.is_none())
             .tooltip(label.clone())
-            .when(self.compact, |this| this.icon(icon.clone()))
+            .when(self.compact, |this| this.icon(icon()))
             .when(!self.compact, |this| {
                 this.child(
                     h_flex()
@@ -123,12 +212,12 @@ impl Pagination {
                         .gap_2()
                         .flex_nowrap()
                         .when(is_prev, |this| this.flex_row_reverse())
-                        .child(SharedString::from(label))
-                        .child(Icon::new(icon)),
+                        .child(label)
+                        .child(Icon::new(icon())),
                 )
             })
             .when_some(
-                target_page.filter(|_| state.has_on_change()),
+                target_page.filter(|_| state.on_change.is_some()),
                 |this, target_page| {
                     let state = state.clone();
                     this.on_click(move |_, window, cx| {
@@ -161,19 +250,22 @@ impl Styled for Pagination {
 
 impl RenderOnce for Pagination {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let mut state = PaginationState::new(self.current_page, self.total_pages)
-            .visible_pages(self.visible_pages)
-            .disabled(self.disabled);
-        if let Some(on_click) = self.on_click.clone() {
-            state = state.on_change(move |page, window, cx| on_click(&page, window, cx));
-        }
+        let total_pages = self.total_pages.max(1);
+        let state = PaginationState {
+            current_page: self.current_page.clamp(1, total_pages),
+            total_pages,
+            visible_pages: self.visible_pages.max(5),
+            disabled: self.disabled,
+            on_change: self.on_click.clone(),
+        };
         let page_numbers = (!self.compact).then(|| state.items()).unwrap_or_default();
 
-        let current_page = state.current_page();
+        let current_page = state.current_page;
         let is_disabled = self.disabled;
         let item_state = state.clone();
 
-        BasePagination::new(self.id.clone(), state.clone())
+        div()
+            .id(self.id.clone())
             .h_flex()
             .px_2()
             .py_2()
@@ -198,7 +290,7 @@ impl RenderOnce for Pagination {
                             .label(page.to_string())
                             .compact()
                             .disabled(is_disabled)
-                            .when(!is_selected && item_state.has_on_change(), |this| {
+                            .when(!is_selected && item_state.on_change.is_some(), |this| {
                                 let state = item_state.clone();
                                 this.on_click(move |_, window, cx| {
                                     state.request_page(page, window, cx);
@@ -215,7 +307,7 @@ impl RenderOnce for Pagination {
                     .compact()
                     .disabled(self.disabled)
                     .icon(IconName::Ellipsis)
-                    .dropdown_menu({
+                    .popup_menu({
                         let state = item_state.clone();
                         move |mut menu, _, _| {
                             for page in range.clone() {
@@ -231,12 +323,53 @@ impl RenderOnce for Pagination {
                                 )
                             }
 
-                            menu.min_w(px(55.)).max_h(px(240.)).scrollable(true)
+                            menu.min_w(px(55.)).max_h(px(240.)).scrollable()
                         }
                     })
                     .into_any_element(),
                 })
             })
             .child(self.render_nav_button(&state, false))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(current_page: usize, total_pages: usize) -> PaginationState {
+        PaginationState {
+            current_page,
+            total_pages,
+            visible_pages: 7,
+            disabled: false,
+            on_change: None,
+        }
+    }
+
+    #[test]
+    fn navigation_stops_at_both_boundaries() {
+        assert_eq!(state(1, 1).previous_page(), None);
+        assert_eq!(state(1, 1).next_page(), None);
+        assert_eq!(state(10, 10).previous_page(), Some(9));
+        assert_eq!(state(10, 10).next_page(), None);
+    }
+
+    #[test]
+    fn creates_pages_and_ellipsis_ranges() {
+        assert_eq!(
+            state(5, 10).items(),
+            vec![
+                PageItem::Page(1),
+                PageItem::Ellipsis(2..3),
+                PageItem::Page(3),
+                PageItem::Page(4),
+                PageItem::Page(5),
+                PageItem::Page(6),
+                PageItem::Page(7),
+                PageItem::Ellipsis(8..10),
+                PageItem::Page(10),
+            ]
+        );
     }
 }

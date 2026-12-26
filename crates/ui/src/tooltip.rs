@@ -9,7 +9,6 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 use crate::{h_flex, text::Text, ActiveTheme, Kbd, StyledExt};
 
 const TOOLTIP_CURSOR_OFFSET: Pixels = px(5.0);
-const TOOLTIP_STATIONARY_DELAY: Duration = Duration::from_millis(250);
 const TOOLTIP_STATIONARY_TOLERANCE: Pixels = px(2.0);
 
 enum TooltipContext {
@@ -157,7 +156,7 @@ impl HoverTooltip {
             id: id.into(),
             trigger: Some(trigger.into_element().into_any_element()),
             tooltip_builder: Rc::new(tooltip_builder),
-            stationary_delay: Rc::new(|_| TOOLTIP_STATIONARY_DELAY),
+            stationary_delay: Rc::new(|cx| Duration::from_millis(crate::UiAppearance::get(cx).tooltip_delay_ms)),
         }
     }
 
@@ -227,7 +226,7 @@ impl Element for HoverTooltip {
                 let mut tooltip_layout_id = None;
                 let mut tooltip_element = None;
 
-                if hover_state.borrow().visible {
+                if crate::UiAppearance::get(cx).tooltips && hover_state.borrow().visible {
                     let mouse_position = hover_state.borrow().mouse_position;
                     let (anchor, position) =
                         smart_tooltip_anchor_and_position_at(mouse_position, window);
@@ -325,6 +324,11 @@ impl Element for HoverTooltip {
         // is one timer, not a frame loop: requesting an animation frame on
         // every paint until it ran out re-rendered the owner ~15 times per
         // hover.
+        if !crate::UiAppearance::get(cx).tooltips {
+            *request_layout.hover_state.borrow_mut() = Default::default();
+            return;
+        }
+
         let owner_view = window.current_view();
         let stationary_delay = self.stationary_delay.clone();
 
@@ -388,7 +392,9 @@ impl Styled for Tooltip {
 }
 impl Render for Tooltip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let key_binding = if let Some(key_binding) = &self.key_binding {
+        let key_binding = if !crate::UiAppearance::get(cx).tooltip_shortcuts {
+            None
+        } else if let Some(key_binding) = &self.key_binding {
             Some(key_binding.clone())
         } else {
             if let Some((action, context)) = &self.action {
@@ -405,7 +411,7 @@ impl Render for Tooltip {
         div().child(
             // Wrap in a child, to ensure the left margin is applied to the tooltip
             h_flex()
-                .font_family(".SystemUIFont")
+                .font_family(cx.theme().font_family.clone())
                 .m_3()
                 .bg(cx.theme().popover)
                 .text_color(cx.theme().popover_foreground)

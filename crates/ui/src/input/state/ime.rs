@@ -126,6 +126,8 @@ impl EntityInputHandler for InputState {
     fn unmark_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         if self.ime_marked_range.is_some() {
             self.ime_marked_range = None;
+            #[cfg(feature = "collab")]
+            self.shared_edited(true, 0..0, self.text.len(), "", cx);
             if self.emit_change_event {
                 cx.emit(InputEvent::Change);
             }
@@ -150,7 +152,7 @@ impl EntityInputHandler for InputState {
 
         // When Ctrl (or Cmd on macOS) is held, don't insert characters — those are shortcuts.
         let modifiers = window.modifiers();
-        if modifiers.control || modifiers.platform {
+        if !self.silent_replace_text && (modifiers.control || modifiers.platform) {
             if new_text
                 .chars()
                 .all(|c| c.is_alphabetic() || c.is_ascii_punctuation())
@@ -170,6 +172,8 @@ impl EntityInputHandler for InputState {
             }))
             .unwrap_or(self.selected_range.into());
 
+        #[cfg(feature = "collab")]
+        let was_composing = self.ime_marked_range.is_some();
         let old_text = self.text.clone();
         self.text.replace(range.clone(), new_text);
 
@@ -220,6 +224,8 @@ impl EntityInputHandler for InputState {
         self.ime_marked_range.take();
         self.update_preferred_column();
         self.update_search(cx);
+        #[cfg(feature = "collab")]
+        self.shared_edited(was_composing, range.clone(), old_text.len(), new_text, cx);
         self.mode.update_auto_grow(&self.text_wrapper);
         if !self.silent_replace_text {
             self.handle_completion_trigger(&range, &new_text, window, cx);
@@ -258,6 +264,8 @@ impl EntityInputHandler for InputState {
             }))
             .unwrap_or(self.selected_range.into());
 
+        #[cfg(feature = "collab")]
+        let was_composing = self.ime_marked_range.is_some();
         let old_text = self.text.clone();
         self.text.replace(range.clone(), new_text);
 
@@ -295,6 +303,8 @@ impl EntityInputHandler for InputState {
                 .into();
         }
         self.mode.update_auto_grow(&self.text_wrapper);
+        #[cfg(feature = "collab")]
+        self.shared_edited(was_composing, range.clone(), old_text.len(), new_text, cx);
         if self.emit_change_event {
             cx.emit(InputEvent::Change);
         }

@@ -1,13 +1,11 @@
-use gpui::{
-    AnyElement, App, Axis, ClickEvent, Half, InteractiveElement as _, IntoElement, ParentElement,
-    Pixels, RenderOnce, Role, StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
-    div, prelude::FluentBuilder as _, px, relative,
-};
-use wgpui_base::TestSupportExt as _;
-
 use crate::{
-    ActiveTheme as _, AxisExt, Icon, Sizable, Size, StyledExt as _,
-    stepper::trigger::StepperTrigger,
+    stepper::trigger::StepperTrigger, ActiveTheme as _, AxisExt, Icon, Sizable, Size,
+    StyledExt as _,
+};
+use gpui::{
+    div, prelude::FluentBuilder as _, px, relative, AnyElement, App, Axis, ClickEvent, Half,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, RenderOnce, Role,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
 };
 
 /// A step item within a [`Stepper`].
@@ -124,9 +122,7 @@ impl RenderOnce for StepperItem {
 
         div()
             .id(("stepper-item", self.step))
-            .test_support()
             .role(Role::ListItem)
-            .aria_position_in_set(self.step + 1)
             .relative()
             .when(self.layout.is_horizontal(), |this| this.h_flex())
             .when(self.layout.is_vertical(), |this| this.v_flex())
@@ -261,6 +257,6 @@ impl RenderOnce for StepperSeparator {
             })
             .refine_style(&self.style)
             .bg(cx.theme().border)
-            .when(self.checked, |this| this.bg(cx.theme().tokens.primary))
+            .when(self.checked, |this| this.bg(cx.theme().primary))
     }
 }

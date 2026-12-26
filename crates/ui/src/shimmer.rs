@@ -1,12 +1,12 @@
 use gpui::{
-    Animation, AnimationExt as _, App, Bounds, ContentMask, Element, ElementId, GlobalElementId,
-    Hsla, InspectorElementId, IntoElement, LayoutId, LineLayout, ParentElement as _, Pixels, Point,
-    RenderOnce, SharedString, StyleRefinement, Styled, StyledText, TextAlign, Window, WrapBoundary,
-    div, point, px, size,
+    div, point, px, size, Animation, AnimationExt as _, App, Bounds, ContentMask, Element,
+    ElementId, GlobalElementId, Hsla, InspectorElementId, IntoElement, LayoutId, LineLayout,
+    ParentElement as _, Pixels, Point, RenderOnce, SharedString, StyleRefinement, Styled,
+    StyledText, TextAlign, TextColor, Window, WrapBoundary,
 };
 use instant::Duration;
 
-use crate::{ActiveTheme as _, Colorize as _, StyledExt as _};
+use crate::{ActiveTheme as _, StyledExt as _, UiAppearance};
 
 const SHIMMER_LAYER_COUNT: usize = 12;
 const DEFAULT_SHIMMER_SPREAD: f32 = 0.3;
@@ -87,7 +87,7 @@ impl ShimmerStyle {
             ShimmerSpread::Relative(fraction) if fraction.is_finite() => {
                 self.spread = ShimmerSpread::Relative(fraction.clamp(0.05, 1.));
             }
-            ShimmerSpread::Absolute(length) if length.as_f32().is_finite() => {
+            ShimmerSpread::Absolute(length) if f32::from(length).is_finite() => {
                 self.spread = ShimmerSpread::Absolute(length.max(px(1.)));
             }
             _ => {}
@@ -127,7 +127,7 @@ impl Default for ShimmerStyle {
 /// Text with a smooth, theme-aware loading highlight.
 ///
 /// Font, color, weight, wrapping, and truncation are inherited from the parent
-/// unless overridden through [`Styled`]. When the system requests reduced
+/// unless overridden through [`Styled`]. When [`UiAppearance`] asks for reduced
 /// motion, the text stays visible without requesting animation frames.
 ///
 /// ```ignore
@@ -208,7 +208,7 @@ impl RenderOnce for ShimmerText {
         let id = self.id.unwrap_or_else(|| self.text.clone().into());
         let container = div().min_w_0().refine_style(&self.style);
 
-        if cx.reduce_motion() {
+        if UiAppearance::get(cx).reduced_motion {
             return container
                 .child(StyledText::new(self.text))
                 .into_any_element();
@@ -264,20 +264,27 @@ impl ShimmerGlyphs {
             return;
         }
 
-        let color = shimmer_highlight_color(
-            window.text_style().color,
+        let color: TextColor = shimmer_highlight_color(
+            window.text_style().color.solid,
             self.background,
             self.foreground,
             self.dark,
             self.highlight_color,
-        );
+        )
+        .into();
         let layout = self.text.layout();
         let line_height = layout.line_height();
         let text_align = window.text_style().text_align;
         let mut line_origin = bounds.origin;
 
         window.paint_layer(bounds, |window| {
-            for wrapped_line in layout.line_layouts() {
+            // Each hard line is found by the byte index it starts at.
+            let mut line_start = 0;
+            while line_start <= layout.len() {
+                let Some(wrapped_line) = layout.line_layout_for_index(line_start) else {
+                    break;
+                };
+                line_start += wrapped_line.len() + 1;
                 let line = &wrapped_line.unwrapped_layout;
                 let baseline_offset = point(
                     px(0.),
@@ -456,7 +463,7 @@ fn shimmer_band_bounds(
     spread: ShimmerSpread,
     layer: usize,
 ) -> Option<Bounds<Pixels>> {
-    let width = bounds.size.width.as_f32();
+    let width = f32::from(bounds.size.width);
 
     if width <= 0. || bounds.size.height <= px(0.) || layer >= SHIMMER_LAYER_COUNT {
         return None;
@@ -464,7 +471,7 @@ fn shimmer_band_bounds(
 
     let half_width = match spread {
         ShimmerSpread::Relative(fraction) => width * fraction,
-        ShimmerSpread::Absolute(length) => length.as_f32(),
+        ShimmerSpread::Absolute(length) => f32::from(length),
     };
     let padding = half_width / width + 0.05;
     let center = phase.mul_add(1. + padding * 2., -padding) * width;
@@ -584,15 +591,13 @@ mod tests {
         assert!(inner.origin.x > outer.origin.x);
         assert!(inner.size.width < outer.size.width);
         assert!(shimmer_band_bounds(bounds, 0.5, spread, SHIMMER_LAYER_COUNT).is_none());
-        assert!(
-            shimmer_band_bounds(
-                Bounds::new(bounds.origin, size(px(0.), px(18.))),
-                0.5,
-                spread,
-                0
-            )
-            .is_none()
-        );
+        assert!(shimmer_band_bounds(
+            Bounds::new(bounds.origin, size(px(0.), px(18.))),
+            0.5,
+            spread,
+            0
+        )
+        .is_none());
 
         let narrow = shimmer_band_bounds(bounds, 0.5, ShimmerSpread::Relative(0.1), 0).unwrap();
         let wide = shimmer_band_bounds(bounds, 0.5, ShimmerSpread::Relative(0.5), 0).unwrap();
@@ -628,13 +633,10 @@ mod tests {
 
         let animation = loading_animation(Duration::from_secs(3), false);
         assert_eq!(animation.duration, Duration::from_secs(3));
-        assert!(animation.synced);
         assert!(!animation.oneshot);
-        assert_eq!(animation.max_fps, None);
 
         let animation = loading_animation(Duration::from_secs(3), true);
         assert_eq!(animation.duration, Duration::from_secs(3));
         assert!(animation.oneshot);
-        assert!(!animation.synced);
     }
 }

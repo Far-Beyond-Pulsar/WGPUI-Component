@@ -290,6 +290,15 @@ pub(crate) struct ActiveModal {
 
 impl Root {
     pub fn new(view: AnyView, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        if cx.has_global::<crate::UiAppearance>() {
+            window.set_background_appearance(cx.theme().window_background.into());
+        }
+        cx.observe_window_appearance(window, |_, window, cx| {
+            let mode = crate::ThemeMode::from(window.appearance());
+            if crate::UiAppearance::get(cx).follow_system_theme && cx.theme().mode != mode {
+                cx.defer(move |cx| crate::Theme::change(mode, None, cx));
+            }
+        }).detach();
         Self {
             previous_focus_handle: None,
             active_drawer: None,
@@ -438,6 +447,7 @@ impl Root {
 
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let appearance = crate::UiAppearance::get(cx);
         let base_font_size = cx.theme().font_size;
         window.set_rem_size(base_font_size);
 
@@ -450,6 +460,10 @@ impl Render for Root {
                 .relative()
                 .size_full()
                 .font_family(cx.theme().font_family.clone())
+                .font_weight(appearance.font_weight)
+                .when_some(appearance.line_height, |this, height| {
+                    this.line_height(gpui::relative(height))
+                })
                 // NO BACKGROUND - allow transparency for viewports. Individual views add their own backgrounds.
                 .text_color(cx.theme().foreground)
                 .child(self.view.clone()),

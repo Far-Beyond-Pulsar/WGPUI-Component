@@ -23,6 +23,7 @@ pub struct TitleBar {
     children: Vec<AnyElement>,
     on_close_window: Option<Rc<Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>>>,
     background: Option<Hsla>,
+    embedded: bool,
 }
 
 impl TitleBar {
@@ -32,7 +33,17 @@ impl TitleBar {
             children: Vec::new(),
             on_close_window: None,
             background: None,
+            embedded: false,
         }
+    }
+
+    /// The bar sits inside another surface — a panel or an embedded view such
+    /// as the editor's sidebar — instead of crowning its own window: hide the
+    /// window controls (clicking them would minimize or close the *host*
+    /// window) and stop dragging or double-clicking from moving or zooming it.
+    pub fn embedded(mut self) -> Self {
+        self.embedded = true;
+        self
     }
 
     /// Returns the default title bar options for compatible with the [`crate::TitleBar`].
@@ -256,7 +267,12 @@ impl RenderOnce for TitleBar {
 
         let paddings = self.base.style().padding.clone();
         self.base.style().padding.left = None;
-        let left_padding = paddings.left.unwrap_or(TITLE_BAR_LEFT_PADDING.into());
+        // Embedded, the bar has no traffic lights to clear on macOS.
+        let left_padding = if self.embedded {
+            px(12.).into()
+        } else {
+            paddings.left.unwrap_or(TITLE_BAR_LEFT_PADDING.into())
+        };
 
         div().flex_shrink_0().child(
             self.base
@@ -279,7 +295,7 @@ impl RenderOnce for TitleBar {
                         .justify_between()
                         .flex_shrink_0()
                         .flex_1()
-                        .when(is_linux || is_windows, |this| {
+                        .when((is_linux || is_windows) && !self.embedded, |this| {
                             this.on_mouse_down(MouseButton::Left, |_, window, _cx| {
                                 if window.is_fullscreen() {
                                     window.toggle_fullscreen();
@@ -290,13 +306,15 @@ impl RenderOnce for TitleBar {
                                 window.zoom_window();
                             })
                         })
-                        .when(is_macos, |this| {
+                        .when(is_macos && !self.embedded, |this| {
                             this.on_double_click(|_, window, _| window.zoom_window())
                         })
                         .children(self.children),
                 )
-                .child(WindowControls {
-                    on_close_window: self.on_close_window,
+                .when(!self.embedded, |this| {
+                    this.child(WindowControls {
+                        on_close_window: self.on_close_window,
+                    })
                 }),
         )
     }

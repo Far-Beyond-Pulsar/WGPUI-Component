@@ -54,6 +54,7 @@ List.search_placeholder: "검색..."
 
 # Settings
 Settings.search_placeholder: "설정 검색..."
+Settings.Reset All: "모두 재설정"
 
 # Profiler
 Profiler.FPS: "FPS"

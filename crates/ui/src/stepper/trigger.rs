@@ -1,11 +1,9 @@
+use crate::{ActiveTheme as _, AxisExt, Icon, Size, StyleSized, StyledExt as _};
 use gpui::{
-    AnyElement, App, Axis, ClickEvent, InteractiveElement as _, IntoElement, ParentElement, Pixels,
-    RenderOnce, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder as _, px,
+    div, prelude::FluentBuilder as _, px, AnyElement, App, Axis, ClickEvent,
+    InteractiveElement as _, IntoElement, ParentElement, Pixels, RenderOnce,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
 };
-use wgpui_base::TestSupportExt as _;
-
-use crate::{ActiveTheme as _, AxisExt, Icon, Size, StyleSized, StyledExt as _, ThemeStyled as _};
 
 /// The trigger part of a stepper item.
 #[derive(IntoElement)]
@@ -107,7 +105,6 @@ impl RenderOnce for StepperTrigger {
 
         div()
             .id(("trigger", self.step))
-            .test_support()
             .when(self.layout.is_horizontal(), |this| this.v_flex().gap_1())
             .when(self.layout.is_vertical(), |this| this.h_flex().gap_2())
             .items_start()
@@ -120,17 +117,17 @@ impl RenderOnce for StepperTrigger {
                     .size(self.icon_size)
                     .overflow_hidden()
                     .flex()
-                    .rounded_full_style(cx)
+                    .rounded_full()
                     .items_center()
                     .justify_center()
-                    .bg(cx.theme().tokens.secondary)
+                    .bg(cx.theme().secondary)
                     .when(!self.disabled && !is_checked, |this| {
-                        this.hover(|this| this.bg(cx.theme().tokens.secondary_hover))
-                            .active(|this| this.bg(cx.theme().tokens.secondary_active))
+                        this.hover(|this| this.bg(cx.theme().secondary_hover))
+                            .active(|this| this.bg(cx.theme().secondary_active))
                     })
                     .text_color(cx.theme().secondary_foreground)
                     .when(is_checked, |this| {
-                        this.bg(cx.theme().tokens.primary)
+                        this.bg(cx.theme().primary)
                             .text_color(cx.theme().primary_foreground)
                     })
                     .when(self.size != Size::XSmall, |this| {

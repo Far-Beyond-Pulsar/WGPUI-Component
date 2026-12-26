@@ -168,6 +168,7 @@ impl Sizable for NumberInput {
 impl RenderOnce for NumberInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let focused = self.state.focus_handle(cx).is_focused(window);
+        let scale = window.scoped_rem_scale();
 
         h_flex()
             .id(("number-input", self.state.entity_id()))
@@ -177,7 +178,9 @@ impl RenderOnce for NumberInput {
             .on_action(window.listener_for(&self.state, InputState::on_action_decrement))
             .flex_1()
             .input_size(self.size)
-            .px(self.size.input_px() / 2.)
+            .h(self.size.control_height() * scale)
+            .py(self.size.input_py() * scale)
+            .px(self.size.input_px() * scale / 2.)
             .font_family("JetBrainsMono-Regular")
             .when(self.appearance, |this| {
                 this.bg(cx.theme().background)
@@ -204,9 +207,12 @@ impl RenderOnce for NumberInput {
             )
             .child(
                 TextInput::new(&self.state)
+                    .with_size(self.size)
+                    .flex_1()
+                    .min_w_0()
                     .appearance(false)
                     .disabled(self.disabled)
-                    .px(px(2.))
+                    .px(px(2.) * scale)
                     .gap_0()
                     .when_some(self.prefix, |this, prefix| this.prefix(prefix))
                     .when_some(self.suffix, |this, suffix| this.suffix(suffix)),

@@ -872,6 +872,7 @@ pub(super) struct PrepaintState {
     search_match_paths: Vec<(Path<Pixels>, bool)>,
     hover_definition_hitbox: Option<Hitbox>,
     bounds: Bounds<Pixels>,
+    remote: Option<super::remote::Overlay>,
 }
 
 impl IntoElement for TextElement {
@@ -1275,6 +1276,8 @@ impl Element for TextElement {
 
         let hover_definition_hitbox = self.layout_hover_definition_hitbox(state, window, cx);
 
+        let remote = super::remote::prepaint(&self.state, &last_layout, bounds, viewport_bounds, window, cx);
+
         PrepaintState {
             bounds,
             last_layout,
@@ -1287,6 +1290,7 @@ impl Element for TextElement {
             search_match_paths,
             hover_highlight_path,
             hover_definition_hitbox,
+            remote,
         }
     }
 
@@ -1541,6 +1545,11 @@ impl Element for TextElement {
             );
             _ = line.paint(p, line_height, window, cx);
             offset_y += line.size(line_height).height;
+        }
+
+        // The other people editing this text.
+        if let Some(overlay) = prepaint.remote.take() {
+            super::remote::paint(&self.state, overlay, window);
         }
 
         // Paint blinking cursor

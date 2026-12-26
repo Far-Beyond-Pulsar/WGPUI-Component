@@ -54,6 +54,7 @@ List.search_placeholder: "खोजें..."
 
 # Settings
 Settings.search_placeholder: "सेटिंग्स खोजें..."
+Settings.Reset All: "सभी रीसेट करें"
 
 # Profiler
 Profiler.FPS: "FPS"

@@ -80,6 +80,12 @@ impl TabBar {
         self
     }
 
+    /// The compact strip used inside editors and plugin workspaces.
+    pub fn mini(mut self) -> Self {
+        self.variant = TabVariant::Mini;
+        self
+    }
+
     pub fn with_menu(mut self, menu: bool) -> Self {
         self.menu = menu;
         self
@@ -168,6 +174,11 @@ impl RenderOnce for TabBar {
                 )
             }
             TabVariant::Underline => (cx.theme().transparent, Edges::all(px(0.))),
+            // Tiny edge padding so the Mini chips do not sit flush with the bar ends.
+            TabVariant::Mini => (
+                cx.theme().secondary,
+                Edges { left: px(4.), right: px(4.), ..Default::default() },
+            ),
         };
 
         let tab_count = self.tab_count;
@@ -178,8 +189,13 @@ impl RenderOnce for TabBar {
         let selected_index = self.selected_index;
         let tab_item_top_offset = self.tab_item_top_offset;
         let item_labels = self.item_labels.clone();
-        // A few px above the tabs so their top borders are never clipped.
-        let top_gap = if variant == TabVariant::Tab { px(4.) } else { px(0.) };
+        // A few px above the tabs so their top borders are never clipped; Mini
+        // gets a tiny bit of room on top and at the sides but stays flush below.
+        let top_gap = match variant {
+            TabVariant::Tab => px(4.),
+            TabVariant::Mini => px(4.),
+            _ => px(0.),
+        };
         let bar_height = variant.height(size) + top_gap;
 
         // Tab bars contain only a handful of controls. Keep their labels in a
@@ -259,6 +275,8 @@ impl RenderOnce for TabBar {
                     .items_end()
                     .overflow_x_scroll()
                     .flex_nowrap()
+                    // A tiny gap so the Mini chips read as separate tabs.
+                    .when(variant == TabVariant::Mini, |this| this.gap(px(2.)))
                     .children(tab_elements),
             )
             .when(self.suffix.is_some() || self.menu, |this| {

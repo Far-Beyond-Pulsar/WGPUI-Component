@@ -4,6 +4,9 @@ members = [
     "crates/ui",
     "crates/ui-macros",
 ]
+# The shared library crate builds inside Pulsar-Native's workspace (its dependencies on the other
+# shared libraries resolve there, through its `[patch]` entries): it is not a member of this one.
+exclude = ["crates/ui_dylib"]
 
 [workspace.package]
 edition = "2021"
@@ -11,7 +14,7 @@ edition = "2021"
 [workspace.dependencies]
 gpui-ce = {
     git = "https://github.com/Far-Beyond-Pulsar/WGPUI",
-    rev = "ab05d4a01222b7f7f0e0e8ece663132b6ef9c606"
+    rev = "363a5f2e031619f22c3975846bc7b3b43179f2d9"
 }
 ui-macros = { path = "crates/ui-macros" }
 
@@ -43,7 +46,7 @@ smol          = "2"
 toml          = "0.8"
 tracing       = "0.1"
 uuid          = { version = "1", features = ["v4"] }
-wgpu          = { version = "30", default-features = false }
+wgpu          = { version = "31", default-features = false }
 bytemuck      = { version = "1.24", features = ["derive"] }
 getrandom_03  = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
 getrandom_04  = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
