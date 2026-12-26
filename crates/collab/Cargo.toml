@@ -1,0 +1,22 @@
+[package]
+name = "collab"
+version = "0.1.0"
+edition = "2021"
+description = "Sans-IO collaboration core: replication policy schema, optimistic replica, authority, bounded wire protocol"
+license = "Apache-2.0"
+
+[lib]
+doctest = false
+
+[features]
+default = []
+# Real byte-stream transport (std::net, length-prefixed frames).
+tcp = []
+# A CRDT text document (`text::TextDoc`, Loro).
+text = ["dep:loro"]
+
+[dependencies]
+collab-derive = { path = "../collab-derive" }
+loro = { version = "1.21", optional = true }
+
+[dev-dependencies]

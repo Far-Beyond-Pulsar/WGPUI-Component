@@ -54,6 +54,7 @@ List.search_placeholder: "検索..."
 
 # 設定
 Settings.search_placeholder: "設定を検索..."
+Settings.Reset All: "すべてリセット"
 
 # プロファイラ
 Profiler.FPS: "FPS"

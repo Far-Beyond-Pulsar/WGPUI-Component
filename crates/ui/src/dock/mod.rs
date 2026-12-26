@@ -1,8 +1,8 @@
 mod dock;
 mod invalid_panel;
 pub mod lazy_panel;
-mod popout;
 mod panel;
+mod popout;
 mod stack_panel;
 mod state;
 pub mod tab_drag;
@@ -19,18 +19,22 @@ use gpui::{
 use std::sync::{Arc, OnceLock};
 
 pub use dock::*;
-pub use lazy_panel::{set_icon_resolver, sleeping_leaf_color, sweep_idle, with_sleeping_badge, LazyBuilder, LazyPanel, TabLife};
+pub use lazy_panel::{
+    set_icon_resolver, sleeping_leaf_color, sweep_idle, with_sleeping_badge, LazyBuilder,
+    LazyPanel, LazyPrepare, TabLife,
+};
 pub use panel::*;
 pub use popout::{
     live_popouts, open_popout_with, popout_events, reset_popout_decorations,
-    set_popout_decorations, DefaultPopoutDecorations, PopoutBuilder, PopoutContent,
-    PopoutContext, PopoutDecorations, PopoutEvent, PopoutEvents, PopoutInfo, PopoutSpec,
+    set_popout_decorations, DefaultPopoutDecorations, PopoutBuilder, PopoutContent, PopoutContext,
+    PopoutDecorations, PopoutEvent, PopoutEvents, PopoutInfo, PopoutSpec,
 };
 pub use stack_panel::*;
 pub use state::*;
 pub use tab_drag::{
-    all_dock_areas, deposit_panel_into_window, DockAreaInfo, drag_screen_position, find_target_window, register_dock_window,
-    set_drag_screen_position, unregister_dock_window, DockWindowRegistry,
+    all_dock_areas, deposit_panel_into_window, drag_screen_position, find_target_window,
+    register_dock_window, set_drag_screen_position, unregister_dock_window, DockAreaInfo,
+    DockWindowRegistry,
 };
 pub use tab_panel::*;
 pub use tiles::*;
@@ -74,6 +78,29 @@ pub(crate) fn init(cx: &mut App) {
 }
 
 actions!(dock, [ToggleZoom, ClosePanel]);
+
+/// What to call a panel in a question about it: its tab's name, else its
+/// file's, else its kind.
+fn panel_label(panel: &dyn PanelView, cx: &App) -> SharedString {
+    panel
+        .tab_name(cx)
+        .or_else(|| {
+            let path = panel.panel_file_path(cx)?;
+            Some(path.file_name()?.to_string_lossy().into_owned().into())
+        })
+        .unwrap_or_else(|| panel.panel_name(cx).into())
+}
+
+/// The names of the panels in `dock` with unsaved changes: what closing its
+/// window would lose.
+pub fn unsaved_panel_names(dock: &DockArea, cx: &App) -> Vec<SharedString> {
+    dock.tab_panels(cx)
+        .into_iter()
+        .flat_map(|(_, tabs)| tabs.read(cx).all_panels())
+        .filter(|panel| panel.tab_unsaved(cx))
+        .map(|panel| panel_label(panel.as_ref(), cx))
+        .collect()
+}
 
 #[derive(Debug)]
 pub enum DockError {
@@ -131,6 +158,8 @@ pub struct DockArea {
 
     /// The panel style, default is [`PanelStyle::Default`](PanelStyle::Default).
     pub(crate) panel_style: PanelStyle,
+    /// How this area draws its tab strips; `Tab` (large) unless set.
+    pub(crate) tab_variant: crate::tab::TabVariant,
 
     /// Dock channel - isolates this DockArea from others
     channel: tab_panel::DockChannel,
@@ -345,6 +374,8 @@ impl DockItem {
                 tab_panel.add_panel(item.clone(), window, cx)
             }
             tab_panel.active_ix = active_ix;
+            // The index was set directly: every panel hears the final answer.
+            tab_panel.schedule_active_sync(window, cx);
             tab_panel
         });
 
@@ -469,6 +500,28 @@ impl DockItem {
         }
     }
 
+    /// Drop the handles in `Tabs::items` and `Tiles::items` that their view no
+    /// longer shows. `items` is otherwise never read back from the views, so it
+    /// would keep a closed panel, and its tasks, alive.
+    pub(crate) fn prune(&mut self, cx: &App) {
+        match self {
+            Self::Tabs { items, view, .. } => {
+                let shown = &view.read(cx).panels;
+                items.retain(|item| shown.iter().any(|panel| panel.view() == item.view()));
+            }
+            Self::Split { items, .. } => items.iter_mut().for_each(|item| item.prune(cx)),
+            Self::Tiles { items, view } => {
+                let shown = &view.read(cx).panels;
+                items.retain(|item| {
+                    shown
+                        .iter()
+                        .any(|tile| tile.panel.view() == item.panel.view())
+                });
+            }
+            Self::Panel { .. } => {}
+        }
+    }
+
     pub fn set_collapsed(&self, collapsed: bool, window: &mut Window, cx: &mut App) {
         match self {
             DockItem::Tabs { view, .. } => {
@@ -547,6 +600,7 @@ impl DockArea {
             bottom_dock: None,
             locked: false,
             panel_style: PanelStyle::Default,
+            tab_variant: crate::tab::TabVariant::default(),
             channel,
             _subscriptions: vec![],
         };
@@ -621,7 +675,13 @@ impl DockArea {
         }
 
         let mut out = Vec::new();
-        walk(self.items.view(), DockPlacement::Center, &mut Vec::new(), &mut out, cx);
+        walk(
+            self.items.view(),
+            DockPlacement::Center,
+            &mut Vec::new(),
+            &mut out,
+            cx,
+        );
         for (placement, dock) in [
             (DockPlacement::Left, &self.left_dock),
             (DockPlacement::Bottom, &self.bottom_dock),
@@ -658,6 +718,21 @@ impl DockArea {
     pub fn panel_style(mut self, style: PanelStyle) -> Self {
         self.panel_style = style;
         self
+    }
+
+    /// Draw this area's tab strips with `variant` (default `Tab`). Editors and
+    /// plugin workspaces pass `TabVariant::Mini`; the main engine bar stays large.
+    pub fn tab_variant(mut self, variant: crate::tab::TabVariant) -> Self {
+        self.tab_variant = variant;
+        self
+    }
+
+    /// Set the tab variant on a live area.
+    pub fn set_tab_variant(&mut self, variant: crate::tab::TabVariant, cx: &mut Context<Self>) {
+        if self.tab_variant != variant {
+            self.tab_variant = variant;
+            cx.notify();
+        }
     }
 
     /// Set version of the dock area.
@@ -983,6 +1058,17 @@ impl DockArea {
         cx.notify();
     }
 
+    /// [`DockItem::prune`] the center and every dock.
+    pub(crate) fn prune_items(&mut self, cx: &mut Context<Self>) {
+        self.items.prune(cx);
+        for dock in [&self.left_dock, &self.right_dock, &self.bottom_dock]
+            .into_iter()
+            .flatten()
+        {
+            dock.update(cx, |dock, cx| dock.panel.prune(cx));
+        }
+    }
+
     /// Remove a panel from all docks.
     pub fn remove_panel_from_all_docks(
         &mut self,
@@ -1007,16 +1093,25 @@ impl DockArea {
         // The items are built outside an update of `this`: building tabs reads
         // the dock area (its channel), which an update would have leased.
         let weak = this.downgrade();
-        let left_dock = state.left_dock.map(|dock| dock.to_dock(weak.clone(), window, cx));
-        let right_dock = state.right_dock.map(|dock| dock.to_dock(weak.clone(), window, cx));
-        let bottom_dock = state.bottom_dock.map(|dock| dock.to_dock(weak.clone(), window, cx));
+        let left_dock = state
+            .left_dock
+            .map(|dock| dock.to_dock(weak.clone(), window, cx));
+        let right_dock = state
+            .right_dock
+            .map(|dock| dock.to_dock(weak.clone(), window, cx));
+        let bottom_dock = state
+            .bottom_dock
+            .map(|dock| dock.to_dock(weak.clone(), window, cx));
         let center = state.center.to_item(weak, window, cx);
 
         // Subscribed like `set_center` and the `set_*_dock`s do; without it,
         // layout changes in the loaded panels never reach the dock area
         // (#1017).
         let mut loaded = vec![center.clone()];
-        for dock in [&left_dock, &right_dock, &bottom_dock].into_iter().flatten() {
+        for dock in [&left_dock, &right_dock, &bottom_dock]
+            .into_iter()
+            .flatten()
+        {
             loaded.push(dock.read(cx).panel.clone());
         }
         this.update(cx, |this, cx| {

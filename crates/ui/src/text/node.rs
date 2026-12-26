@@ -715,9 +715,8 @@ impl Node {
 }
 
 impl Paragraph {
-    fn colorize_svg(svg: &str, _text_color: gpui::TextColor) -> String {
-        // TODO: Extract proper color from TextColor when API is available
-        let rgba: gpui::Rgba = gpui::black().into();
+    fn colorize_svg(svg: &str, text_color: gpui::TextColor) -> String {
+        let rgba: gpui::Rgba = text_color.to_hsla().into();
         let r = (rgba.r * 255.0).round().clamp(0.0, 255.0) as u8;
         let g = (rgba.g * 255.0).round().clamp(0.0, 255.0) as u8;
         let b = (rgba.b * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -848,12 +847,6 @@ impl Paragraph {
                     .or(image_node.mermaid_svg.as_ref())
                 {
                     let is_math = image_node.math_svg.is_some();
-                    let colored_svg = if is_math {
-                        Self::colorize_svg(svg, text_color)
-                    } else {
-                        svg.to_string()
-                    };
-
                     if let Some(rendered) =
                         Self::render_cached_svg(svg, text_color, raster_scale, is_math)
                     {
@@ -878,6 +871,11 @@ impl Paragraph {
                             .into_any_element()
                     } else {
                         // Fallback to GPUI SVG decoding if rasterization fails.
+                        let colored_svg = if is_math {
+                            Self::colorize_svg(svg, text_color)
+                        } else {
+                            svg.to_string()
+                        };
                         let image = std::sync::Arc::new(Image::from_bytes(
                             ImageFormat::Svg,
                             colored_svg.as_bytes().to_vec(),

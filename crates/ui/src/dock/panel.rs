@@ -147,6 +147,11 @@ pub trait Panel: EventEmitter<PanelEvent> + Render + Focusable {
     /// The last_active_panel and current_active_panel will be touched when the panel is active.
     fn set_active(&mut self, active: bool, window: &mut Window, cx: &mut App) {}
 
+    /// The panel's tab was closed. Not called when it is moved. The entity may
+    /// outlive this (the dock's cached items can still hold it), so end here
+    /// whatever must not.
+    fn on_removed(&mut self, window: &mut Window, cx: &mut App) {}
+
     /// Set zoomed state of the panel.
     ///
     /// This method will be called when the panel is zoomed or unzoomed.
@@ -240,6 +245,7 @@ pub trait PanelView: 'static + Send + Sync {
     fn zoomable(&self, cx: &App) -> Option<PanelControl>;
     fn visible(&self, cx: &App) -> bool;
     fn set_active(&self, active: bool, window: &mut Window, cx: &mut App);
+    fn on_removed(&self, window: &mut Window, cx: &mut App) {}
     fn set_zoomed(&self, zoomed: bool, window: &mut Window, cx: &mut App);
     fn popup_menu(&self, menu: PopupMenu, window: &Window, cx: &App) -> PopupMenu;
     fn toolbar_buttons(&self, window: &mut Window, cx: &mut App) -> Option<Vec<Button>>;
@@ -319,6 +325,10 @@ impl<T: Panel> PanelView for Entity<T> {
         self.update(cx, |this, cx| {
             this.set_active(active, window, cx);
         })
+    }
+
+    fn on_removed(&self, window: &mut Window, cx: &mut App) {
+        self.update(cx, |this, cx| this.on_removed(window, cx))
     }
 
     fn set_zoomed(&self, zoomed: bool, window: &mut Window, cx: &mut App) {

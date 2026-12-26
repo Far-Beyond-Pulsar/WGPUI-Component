@@ -54,6 +54,7 @@ List.search_placeholder: "Пошук..."
 
 # Settings
 Settings.search_placeholder: "Пошук налаштувань..."
+Settings.Reset All: "Скинути все"
 
 # Profiler
 Profiler.FPS: "FPS"

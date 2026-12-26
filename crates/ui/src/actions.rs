@@ -9,3 +9,5 @@ pub struct Confirm {
 }
 
 actions!(ui, [Cancel, SelectUp, SelectDown, SelectLeft, SelectRight]);
+#[cfg(feature = "upstream-components")]
+actions!(ui, [SelectFirst, SelectLast]);

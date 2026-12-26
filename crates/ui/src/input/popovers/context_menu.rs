@@ -1,18 +1,21 @@
 use gpui::{
     anchored, deferred, div, prelude::FluentBuilder as _, px, App, AppContext as _, Context,
     Corner, DismissEvent, Entity, IntoElement, MouseDownEvent, ParentElement as _, Pixels, Point,
-    Render, Styled, Subscription, Window,
+    Render, Styled, Subscription, WeakEntity, Window,
 };
 use rust_i18n::t;
 
 use crate::{
+    ActiveTheme as _,
     input::{self, popovers::ContextMenu, InputState},
     popup_menu::PopupMenu,
 };
 
 /// Context menu for mouse right clicks.
 pub(crate) struct MouseContextMenu {
-    editor: Entity<InputState>,
+    /// Weak: the input owns this menu, and a strong handle back would keep
+    /// every input alive for good.
+    editor: WeakEntity<InputState>,
     menu: Entity<PopupMenu>,
     mouse_position: Point<Pixels>,
     open: bool,
@@ -103,7 +106,7 @@ impl MouseContextMenu {
             })];
 
             Self {
-                editor,
+                editor: editor.downgrade(),
                 menu,
                 mouse_position: Point::default(),
                 open: false,
@@ -120,14 +123,14 @@ impl MouseContextMenu {
     #[inline]
     pub(crate) fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = false;
-        self.editor.update(cx, |this, cx| {
+        let _ = self.editor.update(cx, |this, cx| {
             this.focus(window, cx);
         });
     }
 }
 
 impl Render for MouseContextMenu {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.open {
             return div().into_any_element();
         }
@@ -139,8 +142,8 @@ impl Render for MouseContextMenu {
                 .position(self.mouse_position)
                 .child(
                     div()
-                        .font_family(".SystemUIFont")
-                        .text_size(px(14.))
+                        .font_family(cx.theme().font_family.clone())
+                        .text_size(cx.theme().font_size)
                         .cursor_default()
                         .child(self.menu.clone()),
                 ),

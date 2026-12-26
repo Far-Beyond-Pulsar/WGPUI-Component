@@ -375,7 +375,12 @@ impl<E: SidebarItem> RenderOnce for Sidebar<E> {
             .child(sidebar)
             .with_animation(
                 ElementId::NamedInteger("sidebar-w".into(), collapsed as u64),
-                Animation::new(std::time::Duration::from_millis(200)),
+                // Nothing to slide until the sidebar has been toggled.
+                Animation::new(std::time::Duration::from_millis(if from_w == to_w {
+                    0
+                } else {
+                    200
+                })),
                 move |this, delta| {
                     let width = from_w + (to_w - from_w) * delta;
                     this.w(width)

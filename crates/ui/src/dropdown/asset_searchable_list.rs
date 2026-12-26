@@ -54,6 +54,7 @@ pub struct AssetSearchableList<T: Clone + 'static> {
     format_title: Rc<dyn Fn(&T) -> String>,
     format_description: Rc<dyn Fn(&T) -> String>,
     image_for: Option<Rc<dyn Fn(&T) -> Option<ImageSource>>>,
+    placeholder_icon: Option<Rc<dyn Fn(&T) -> IconName>>,
     item_state: Rc<dyn Fn(&T) -> AssetListItemState>,
     item_actions: Option<Rc<dyn Fn(&T) -> Vec<AssetListItemAction>>>,
     empty_text: SharedString,
@@ -100,6 +101,7 @@ impl<T: Clone + 'static> AssetSearchableList<T> {
             format_title: Rc::new(format_title),
             format_description: Rc::new(format_description),
             image_for: None,
+            placeholder_icon: None,
             item_state: Rc::new(|_| AssetListItemState::Enabled),
             item_actions: None,
             empty_text: "No assets found".into(),
@@ -119,6 +121,11 @@ impl<T: Clone + 'static> AssetSearchableList<T> {
         image_for: impl Fn(&T) -> Option<ImageSource> + 'static,
     ) -> Self {
         self.image_for = Some(Rc::new(image_for));
+        self
+    }
+
+    pub fn with_placeholder_icon(mut self, icon: impl Fn(&T) -> IconName + 'static) -> Self {
+        self.placeholder_icon = Some(Rc::new(icon));
         self
     }
 
@@ -182,7 +189,12 @@ impl<T: Clone + 'static> AssetSearchableList<T> {
     }
 
     /// Thumbnail slot — image when available, neutral icon placeholder otherwise.
-    fn render_thumbnail(&self, image_source: Option<ImageSource>, cx: &App) -> impl IntoElement {
+    fn render_thumbnail(
+        &self,
+        image_source: Option<ImageSource>,
+        placeholder: IconName,
+        cx: &App,
+    ) -> impl IntoElement {
         let thumb_px = px(THUMB_SIZE);
 
         div()
@@ -203,7 +215,7 @@ impl<T: Clone + 'static> AssetSearchableList<T> {
                         .object_fit(gpui::ObjectFit::Cover),
                 ),
                 None => el.child(
-                    Icon::new(IconName::Cube)
+                    Icon::new(placeholder)
                         .size(px(20.0))
                         .text_color(cx.theme().muted_foreground),
                 ),
@@ -218,6 +230,13 @@ impl<T: Clone + 'static> AssetSearchableList<T> {
         let query = self.search_input.read(cx).value().to_lowercase();
         if self.filter_key.as_ref() == Some(&(query.clone(), self.items_version)) {
             return;
+        }
+        if self
+            .filter_key
+            .as_ref()
+            .is_some_and(|(previous, _)| previous != &query)
+        {
+            self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
         }
         self.filtered = self
             .items
@@ -249,7 +268,11 @@ impl<T: Clone + 'static> AssetSearchableList<T> {
         let theme = cx.theme().clone();
         let selected_item = item.clone();
 
-        let thumbnail = self.render_thumbnail(image_source, cx);
+        let placeholder = self
+            .placeholder_icon
+            .as_ref()
+            .map_or(IconName::Cube, |icon| icon(&item));
+        let thumbnail = self.render_thumbnail(image_source, placeholder, cx);
 
         self.row_style(div())
             .id(("asset-list-item", ix))
@@ -301,13 +324,15 @@ impl<T: Clone + 'static> AssetSearchableList<T> {
                                     .child(title),
                             )
                             // Description line
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .truncate()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(description),
-                            ),
+                            .when(!description.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_xs()
+                                        .truncate()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(description),
+                                )
+                            }),
                     )
                     // Action buttons
                     .when(!actions.is_empty(), |el| {

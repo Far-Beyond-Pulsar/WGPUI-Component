@@ -34,13 +34,16 @@ use std::sync::Arc;
 use gpui::{
     div, px, size, AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, Entity,
     EventEmitter, Global, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
-    Styled as _, WeakEntity,
-    Window, WindowBounds, WindowDecorations, WindowKind, WindowOptions,
+    SharedString, Styled as _, WeakEntity, Window, WindowBounds, WindowDecorations, WindowKind,
+    WindowOptions,
 };
 
 use super::tab_panel::DockChannel;
-use super::{DockArea, DockEvent, DockItem, DockWindowRegistry, PanelSource, PanelView, TabPanel};
-use crate::{v_flex, window_border, ActiveTheme as _, TitleBar};
+use super::{
+    unsaved_panel_names, DockArea, DockEvent, DockItem, DockWindowRegistry, PanelSource, PanelView,
+    TabPanel,
+};
+use crate::{confirm::Confirmation, v_flex, window_border, ActiveTheme as _, TitleBar};
 
 /// Starting size of a pop-out window.
 const POPOUT_SIZE: gpui::Size<Pixels> = size(px(800.), px(600.));
@@ -90,10 +93,36 @@ impl PopoutContext {
         self.source.is_some()
     }
 
+    /// What closing the window would lose: nothing while its panels have a
+    /// tab panel to go back to.
+    fn lost_on_close(&self, cx: &mut App) -> Vec<SharedString> {
+        let can_restore = self.source.as_ref().is_some_and(|source| {
+            source.tab_panel.upgrade().is_some() && cx.windows().contains(&source.parent_window)
+        });
+        if can_restore {
+            return Vec::new();
+        }
+        self.unsaved(cx)
+    }
+
+    fn unsaved(&self, cx: &App) -> Vec<SharedString> {
+        self.dock
+            .upgrade()
+            .map(|dock| unsaved_panel_names(dock.read(cx), cx))
+            .unwrap_or_default()
+    }
+
     /// Close the window. A panel that was dragged out of a tab panel goes
     /// back to its place there, if that tab panel still exists; a tree
-    /// pop-out returns all of its panels.
+    /// pop-out returns all of its panels. When they cannot go back and have
+    /// unsaved changes, the window asks first.
     pub fn close(&self, window: &mut Window, cx: &mut App) {
+        let lost = self.lost_on_close(cx);
+        if !lost.is_empty() {
+            Confirmation::discard_unsaved(&lost)
+                .ask_window(window, cx, |window, _| window.remove_window());
+            return;
+        }
         if let Some(source) = &self.source {
             match &self.primary {
                 Some(panel) => restore_panel(source, panel, cx),
@@ -230,11 +259,19 @@ struct PopoutWindow {
 
 impl Render for PopoutWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = div().size_full().child(self.dock.clone()).into_any_element();
-        match cx.try_global::<InstalledDecorations>().map(|d| d.0.clone()) {
+        let content = div()
+            .size_full()
+            .child(self.dock.clone())
+            .into_any_element();
+        let decorated = match cx.try_global::<InstalledDecorations>().map(|d| d.0.clone()) {
             Some(decorations) => decorations.decorate(content, &self.context, window, cx),
             None => DefaultPopoutDecorations.decorate(content, &self.context, window, cx),
-        }
+        };
+        div()
+            .relative()
+            .size_full()
+            .child(decorated)
+            .children(crate::Root::render_modal_layer(window, cx))
     }
 }
 
@@ -352,8 +389,7 @@ pub fn live_popouts(cx: &App) -> Vec<PopoutInfo> {
 
 /// Builds a pop-out's dock tree once its window and dock area exist. Items
 /// must be created against the `WeakEntity<DockArea>` it is given.
-pub type PopoutBuilder =
-    Box<dyn FnOnce(&mut Window, &WeakEntity<DockArea>, &mut App) -> DockItem>;
+pub type PopoutBuilder = Box<dyn FnOnce(&mut Window, &WeakEntity<DockArea>, &mut App) -> DockItem>;
 
 /// What a pop-out window shows.
 pub enum PopoutContent {
@@ -484,12 +520,22 @@ pub fn open_popout_with(spec: PopoutSpec, cx: &mut App) -> Option<AnyWindowHandl
 
                 cx.subscribe(&dock, move |_, _, event: &DockEvent, cx| {
                     if matches!(event, DockEvent::LayoutChanged) {
-                        emit_popout_event(PopoutEvent::Changed { window: window_handle }, cx);
+                        emit_popout_event(
+                            PopoutEvent::Changed {
+                                window: window_handle,
+                            },
+                            cx,
+                        );
                     }
                 })
                 .detach();
                 cx.observe_window_bounds(window, move |_, _, cx| {
-                    emit_popout_event(PopoutEvent::Changed { window: window_handle }, cx);
+                    emit_popout_event(
+                        PopoutEvent::Changed {
+                            window: window_handle,
+                        },
+                        cx,
+                    );
                 })
                 .detach();
                 // The window's root view is released when the window is removed.
@@ -499,9 +545,25 @@ pub fn open_popout_with(spec: PopoutSpec, cx: &mut App) -> Option<AnyWindowHandl
                             .0
                             .retain(|record| record.window != window_handle);
                     }
-                    emit_popout_event(PopoutEvent::Closed { window: window_handle }, cx);
+                    emit_popout_event(
+                        PopoutEvent::Closed {
+                            window: window_handle,
+                        },
+                        cx,
+                    );
                 })
                 .detach();
+
+                // The platform's close (Alt+F4) takes the same path when
+                // there is unsaved work to keep.
+                let platform_close = context.clone();
+                window.on_window_should_close(cx, move |window, cx| {
+                    if platform_close.unsaved(cx).is_empty() {
+                        return true;
+                    }
+                    platform_close.close(window, cx);
+                    false
+                });
 
                 PopoutWindow { dock, context }
             });

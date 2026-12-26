@@ -15,6 +15,11 @@ Dock.Zoom Out: "Zoom Out"
 Dock.Collapse: "Collapse"
 Dock.Expand: "Expand"
 
+# Losing unsaved work
+Discard.Title: "Discard unsaved changes?"
+Discard.Message: "Your unsaved changes to %{names} will be lost. This cannot be undone."
+Discard.Ok: "Discard changes"
+
 # Calendar
 Calendar.week.0: "Su"
 Calendar.week.1: "Mo"
@@ -54,6 +59,7 @@ List.search_placeholder: "Search..."
 
 # Settings
 Settings.search_placeholder: "Search settings..."
+Settings.Reset All: "Reset All"
 
 # Profiler
 Profiler.FPS: "FPS"
@@ -165,3 +171,15 @@ Replication.Plus: "+%{count}"
 
 # Window Titles (shared with ui_common)
 Window.Title.FileManager: "File Manager"
+
+# Pagination
+Pagination.previous: "Previous"
+Pagination.next: "Next"
+
+# Carousel
+Carousel.label: "Carousel"
+Carousel.slide: "Slide %{current} of %{total}"
+Carousel.previous: "Previous slide"
+Carousel.next: "Next slide"
+Carousel.pagination: "Slides"
+Carousel.go_to_slide: "Go to slide %{current}"

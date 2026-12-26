@@ -381,6 +381,7 @@ impl RenderOnce for Modal {
             paddings.bottom = pb.to_pixels(base_size, rem_size);
         }
 
+        let reduced_motion = crate::UiAppearance::get(cx).reduced_motion;
         let animation = Animation::new(Duration::from_secs_f64(0.25))
             .with_easing(cubic_bezier(0.32, 0.72, 0., 1.));
 
@@ -513,27 +514,40 @@ impl RenderOnce for Modal {
                                         .children(footer(render_ok, render_cancel, window, cx)),
                                 )
                             })
-                            .with_animation("slide-down", animation.clone(), move |this, delta| {
-                                let y_offset = px(0.) + delta * px(30.);
-                                // This is equivalent to `shadow_xl` with an extra opacity.
-                                let shadow = vec![
-                                    BoxShadow {
-                                        color: hsla(0., 0., 0., 0.1 * delta),
-                                        offset: point(px(0.), px(20.)),
-                                        blur_radius: px(25.),
-                                        spread_radius: px(-5.),
-                                    },
-                                    BoxShadow {
-                                        color: hsla(0., 0., 0., 0.1 * delta),
-                                        offset: point(px(0.), px(8.)),
-                                        blur_radius: px(10.),
-                                        spread_radius: px(-6.),
-                                    },
-                                ];
-                                this.top(y + y_offset).shadow(shadow)
+                            .map(|this| {
+                                if reduced_motion {
+                                    return this.top(y + px(30.)).shadow_xl().into_any_element();
+                                }
+                                this.with_animation("slide-down", animation.clone(), move |this, delta| {
+                                    let y_offset = px(0.) + delta * px(30.);
+                                    // This is equivalent to `shadow_xl` with an extra opacity.
+                                    let shadow = vec![
+                                        BoxShadow {
+                                            color: hsla(0., 0., 0., 0.1 * delta),
+                                            offset: point(px(0.), px(20.)),
+                                            blur_radius: px(25.),
+                                            spread_radius: px(-5.),
+                                        },
+                                        BoxShadow {
+                                            color: hsla(0., 0., 0., 0.1 * delta),
+                                            offset: point(px(0.), px(8.)),
+                                            blur_radius: px(10.),
+                                            spread_radius: px(-6.),
+                                        },
+                                    ];
+                                    this.top(y + y_offset).shadow(shadow)
+                                })
+                                .into_any_element()
                             }),
                     )
-                    .with_animation("fade-in", animation, move |this, delta| this.opacity(delta)),
+                    .map(|this| {
+                        if reduced_motion {
+                            this.into_any_element()
+                        } else {
+                            this.with_animation("fade-in", animation, |this, delta| this.opacity(delta))
+                                .into_any_element()
+                        }
+                    }),
             )
     }
 }

@@ -1,11 +1,11 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, Axis, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce,
-    StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _,
+    div, prelude::FluentBuilder as _, App, Axis, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement, RenderOnce, StyleRefinement, Styled, Window,
 };
 
-use crate::{AxisExt, Sizable, Size, StyledExt as _, stepper::StepperItem};
+use crate::{stepper::StepperItem, AxisExt, Sizable, Size, StyledExt as _};
 
 /// A step-by-step progress for users to navigate through a series of steps or stages.
 #[derive(IntoElement)]
