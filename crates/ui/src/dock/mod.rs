@@ -1474,11 +1474,17 @@ impl Render for DockArea {
                         }
                         _ => {
                             // render dock
+                            // Out of flow, so that the row is never sized by
+                            // its contents. A first pass by contents that came
+                            // out at exactly the available height left a side
+                            // dock with one tab group at the height 0 it had
+                            // there.
                             this.child(
                                 div()
+                                    .absolute()
+                                    .inset_0()
                                     .flex()
                                     .flex_row()
-                                    .h_full()
                                     // Left dock
                                     .when_some(self.left_dock.clone(), |this, dock| {
                                         this.child(div().flex().flex_none().child(dock))
