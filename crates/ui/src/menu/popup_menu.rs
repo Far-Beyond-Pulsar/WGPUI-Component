@@ -160,6 +160,10 @@ pub struct PopupMenu {
     pub(crate) menu_items: Vec<PopupMenuItem>,
     /// The focus handle of Entity to handle actions.
     pub(crate) action_context: Option<FocusHandle>,
+    /// Hands the focus back when it closes, see [`Self::give_focus_back`].
+    gives_focus_back: bool,
+    /// What had the focus when the menu opened.
+    previous_focus: Option<FocusHandle>,
     has_icon: bool,
     selected_index: Option<usize>,
     min_width: Option<Pixels>,
@@ -185,6 +189,8 @@ impl PopupMenu {
         Self {
             focus_handle: cx.focus_handle(),
             action_context: None,
+            gives_focus_back: false,
+            previous_focus: None,
             parent_menu: None,
             menu_items: Vec::new(),
             selected_index: None,
@@ -737,7 +743,10 @@ impl PopupMenu {
                     Some(PopupMenuItem::Item {
                         handler, action, ..
                     }) => {
-                        if let Some(handler) = handler {
+                        if let Some(handler) = handler.clone() {
+                            // First, so that a dialog the handler opens can
+                            // return to it, and a field it focuses keeps it.
+                            self.give_focus_back(window, cx);
                             handler(window, cx);
                         } else if let Some(action) = action.as_ref() {
                             self.dispatch_confirm_action(action, window, cx);
@@ -748,7 +757,10 @@ impl PopupMenu {
                     Some(PopupMenuItem::ElementItem {
                         handler, action, ..
                     }) => {
-                        if let Some(handler) = handler {
+                        if let Some(handler) = handler.clone() {
+                            // First, so that a dialog the handler opens can
+                            // return to it, and a field it focuses keeps it.
+                            self.give_focus_back(window, cx);
                             handler(window, cx);
                         } else {
                             self.dispatch_confirm_action(action, window, cx);
@@ -759,6 +771,41 @@ impl PopupMenu {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Hand the focus back when the menu closes. `previous` had it before.
+    pub(crate) fn give_focus_back_to(&mut self, previous: Option<FocusHandle>) {
+        self.gives_focus_back = true;
+        self.previous_focus = previous;
+    }
+
+    /// Move the focus out of the menu, which is about to go: to what had it
+    /// before, if that is in the panel the menu is in, and else to that panel,
+    /// as a click there does. Without this the focus is nowhere, and no key
+    /// works until the next click.
+    fn give_focus_back(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(handle) = self.focus_to_give_back(window, cx) {
+            window.focus(&handle, cx);
+        }
+    }
+
+    fn focus_to_give_back(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
+        if let Some(parent) = self.parent_menu.as_ref().and_then(WeakEntity::upgrade) {
+            return parent.read(cx).focus_to_give_back(window, cx);
+        }
+        if !self.gives_focus_back
+            || self.action_context.is_some()
+            || !self.focus_handle.contains_focused(window, cx)
+        {
+            return None;
+        }
+        let previous = self.previous_focus.clone();
+        match self.focus_handle.enclosing(window) {
+            Some(panel) => previous
+                .filter(|previous| panel.contains(previous, window))
+                .or(Some(panel)),
+            None => previous,
         }
     }
 
@@ -927,6 +974,7 @@ impl PopupMenu {
 
         cx.emit(DismissEvent);
 
+        self.give_focus_back(window, cx);
         // Focus back to the previous focused handle.
         if let Some(action_context) = self.action_context.as_ref() {
             window.focus(action_context, cx);
