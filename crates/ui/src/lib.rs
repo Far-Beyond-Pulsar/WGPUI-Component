@@ -127,6 +127,7 @@ pub mod table;
 pub mod tag;
 pub mod text;
 pub mod theme;
+pub mod timeline;
 pub mod tooltip;
 pub mod empty;
 // Upstream component surface. These modules are kept public so downstream
