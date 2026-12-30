@@ -246,6 +246,8 @@ impl Element for ContextMenu {
                             return;
                         }
                         cx.stop_propagation();
+                        let previous = window.focused(cx);
+                        menu.update(cx, |menu, _| menu.give_focus_back_to(previous));
 
                         {
                             let mut shared_state = shared_state.borrow_mut();
@@ -275,7 +277,7 @@ impl Element for ContextMenu {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{point, Render, Styled, TestAppContext};
+    use gpui::{point, FocusHandle, Render, Styled, TestAppContext};
 
     #[derive(Clone, Copy)]
     enum Layout {
@@ -377,5 +379,132 @@ mod tests {
     #[gpui::test]
     fn context_menu_does_not_open_behind_an_occluding_element(cx: &mut TestAppContext) {
         assert!(right_click(cx, Layout::OccludedMenu, 25.).is_empty());
+    }
+
+    /// A panel with a list that has a menu, a field in the panel, and a field
+    /// outside of it.
+    struct FocusTestView {
+        panel: FocusHandle,
+        inside: FocusHandle,
+        outside: FocusHandle,
+        /// Whether the entry of the menu focuses the field outside.
+        moves: bool,
+        /// What had the focus when the entry of the menu ran.
+        at_handler: Rc<RefCell<Option<FocusHandle>>>,
+    }
+
+    impl Render for FocusTestView {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let (moves, outside) = (self.moves, self.outside.clone());
+            let at_handler = self.at_handler.clone();
+            let entry = move |window: &mut Window, cx: &mut App| {
+                *at_handler.borrow_mut() = window.focused(cx);
+                if moves {
+                    outside.focus(window, cx);
+                }
+            };
+            let list =
+                div()
+                    .id("list")
+                    .size(px(100.))
+                    .relative()
+                    .context_menu(move |menu, window, cx| {
+                        let entry = entry.clone();
+                        menu.menu_handler("Remove", entry.clone()).submenu(
+                            "More",
+                            window,
+                            cx,
+                            move |menu, _, _| menu.menu_handler("Remove all", entry.clone()),
+                        )
+                    });
+            let panel = div()
+                .track_focus(&self.panel)
+                .child(list)
+                .child(div().track_focus(&self.inside).size(px(10.)));
+            div()
+                .child(panel)
+                .child(div().track_focus(&self.outside).size(px(10.)))
+        }
+    }
+
+    /// Opens the menu with the focus on `before`, presses `keys`, and says what
+    /// has the focus then and had it when the entry ran.
+    fn focus_after(
+        cx: &mut TestAppContext,
+        keys: &str,
+        moves: bool,
+        before: impl Fn(&FocusTestView) -> Option<FocusHandle>,
+    ) -> (Option<&'static str>, Option<&'static str>) {
+        cx.update(crate::init);
+        let (view, cx) = cx.add_window_view(|_, cx| FocusTestView {
+            panel: cx.focus_handle(),
+            inside: cx.focus_handle(),
+            outside: cx.focus_handle(),
+            moves,
+            at_handler: Default::default(),
+        });
+        cx.update(|window, cx| {
+            if let Some(handle) = before(view.read(cx)) {
+                handle.focus(window, cx);
+            }
+        });
+        cx.run_until_parked();
+        cx.simulate_mouse_down(
+            point(px(25.), px(25.)),
+            MouseButton::Right,
+            Default::default(),
+        );
+        cx.run_until_parked();
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let view = view.read(cx);
+            let name = |handle: Option<FocusHandle>| {
+                let handle = handle?;
+                let known = [
+                    (&view.panel, "panel"),
+                    (&view.inside, "inside"),
+                    (&view.outside, "outside"),
+                ];
+                let known = known.into_iter().find(|(own, _)| **own == handle);
+                Some(known.map_or("the menu", |(_, name)| name))
+            };
+            (
+                name(window.focused(cx)),
+                name(view.at_handler.borrow().clone()),
+            )
+        })
+    }
+
+    #[gpui::test]
+    fn a_closed_menu_leaves_the_focus_in_its_panel(cx: &mut TestAppContext) {
+        let to_panel = (Some("panel"), Some("panel"));
+        assert_eq!(focus_after(cx, "down enter", false, |_| None), to_panel);
+        let outside = |view: &FocusTestView| Some(view.outside.clone());
+        assert_eq!(focus_after(cx, "down enter", false, outside), to_panel);
+        assert_eq!(
+            focus_after(cx, "escape", false, |_| None),
+            (Some("panel"), None)
+        );
+    }
+
+    #[gpui::test]
+    fn a_closed_menu_gives_the_focus_back_inside_its_panel(cx: &mut TestAppContext) {
+        let inside = |view: &FocusTestView| Some(view.inside.clone());
+        let kept = (Some("inside"), Some("inside"));
+        assert_eq!(focus_after(cx, "down enter", false, inside), kept);
+        assert_eq!(
+            focus_after(cx, "down down right enter", false, inside),
+            kept,
+            "from a submenu too"
+        );
+    }
+
+    #[gpui::test]
+    fn a_closed_menu_leaves_the_focus_where_its_entry_put_it(cx: &mut TestAppContext) {
+        assert_eq!(
+            focus_after(cx, "down enter", true, |_| None),
+            (Some("outside"), Some("panel"))
+        );
     }
 }
