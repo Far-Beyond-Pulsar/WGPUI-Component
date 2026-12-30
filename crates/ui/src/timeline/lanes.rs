@@ -204,21 +204,27 @@ impl Lanes {
         }
 
         let this = &*self;
+        // What lies outside the length is darker, under the rows' content: a
+        // key at the very start or end keeps its colour.
+        let shade = alpha(look.bg, 0.6);
+        let outside = |p: &mut Painter, y: f32, h: f32| {
+            p.fill(x1.max(g), y, w - x1.max(g), h, shade);
+            p.fill(g, y, x0 - g, h, shade);
+        };
         p.clipped(0.0, RULER, w, h - RULER, |p| {
             let mut y = RULER - this.scroll;
             for (i, row) in rows.iter().enumerate() {
                 if y + row.height > RULER && y < h {
                     this.row(p, row, y);
+                    outside(p, y, row.height);
                     p.clipped(g, y, w - g, row.height, |p| lane(p, this, i, y, row.height));
                     this.gutter(p, row, y);
                 }
                 y += row.height;
             }
+            outside(p, y.max(RULER), h - y.max(RULER));
         });
 
-        let shade = alpha(look.bg, 0.6);
-        p.fill(x1.max(g), RULER, w - x1, h - RULER, shade);
-        p.fill(g, RULER, x0 - g, h - RULER, shade);
         p.fill(0.0, 0.0, w, RULER, look.raised);
         p.clipped(g, 0.0, w - g, RULER, |p| {
             for (x, frame, big) in &ticks {
