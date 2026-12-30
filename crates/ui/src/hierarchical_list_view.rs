@@ -51,6 +51,11 @@ pub trait HierarchyItem: Clone + 'static {
     where
         V: Render;
     fn children_ids(&self) -> Vec<Self::Id>;
+    /// Whether the row gets an expand arrow. Each drawn row asks, so an item
+    /// that can say so without copying its list of children should.
+    fn has_children(&self) -> bool {
+        !self.children_ids().is_empty()
+    }
     fn is_selected(&self) -> bool;
     fn create_drag_payload(&self) -> Self::DragPayload;
     fn drag_drop_id(&self) -> String;
@@ -240,6 +245,7 @@ pub struct HierarchicalTreeView<Item: HierarchyItem> {
     scrollbar_state: ScrollbarState,
     list_state: Option<HierarchyListState<Item::Id>>,
     content_key: u64,
+    item_count: Option<usize>,
 }
 
 impl<Item: HierarchyItem> HierarchicalTreeView<Item> {
@@ -250,7 +256,16 @@ impl<Item: HierarchyItem> HierarchicalTreeView<Item> {
             scrollbar_state: ScrollbarState::default(),
             list_state: None,
             content_key: 0,
+            item_count: None,
         }
+    }
+
+    /// The number of objects the header states, for a host that hands over
+    /// only the items that can be scrolled to: the roots and what is in an
+    /// expanded item. Without it the header counts the items.
+    pub fn with_item_count(mut self, count: usize) -> Self {
+        self.item_count = Some(count);
+        self
     }
 
     /// Show the panel layout's rows in `state`'s persistent list (see
@@ -360,7 +375,7 @@ impl<Item: HierarchyItem> HierarchicalTreeView<Item> {
         let on_drop = self.config.on_drop.clone();
 
         let header_buttons = std::mem::take(&mut self.config.header_buttons);
-        let item_count = items.len();
+        let item_count = self.item_count.unwrap_or(items.len());
         let view = cx.entity().clone();
         let root_drop_zone = self.config.root_drop_zone.clone();
         let scroll_handle = self.scroll_handle.clone();
@@ -585,7 +600,7 @@ impl<Item: HierarchyItem> HierarchicalTreeView<Item> {
         let is_empty = flat_entries.is_empty();
         let view = cx.entity().clone();
         let root_drop_zone = self.config.root_drop_zone.clone();
-        let item_count = items.len();
+        let item_count = self.item_count.unwrap_or(items.len());
         let scroll_handle = self.scroll_handle.clone();
         let scrollbar_state = self.scrollbar_state.clone();
 
@@ -772,8 +787,7 @@ fn render_single_item<Item: HierarchyItem, V: 'static + Render>(
         cx.theme().muted_foreground
     };
 
-    let children_ids = item.children_ids();
-    let has_children = !children_ids.is_empty();
+    let has_children = item.has_children();
     let expanded = (is_expanded)(&item_id);
 
     let expand_arrow: AnyElement = if has_children {
