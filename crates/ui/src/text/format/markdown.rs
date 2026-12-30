@@ -4,12 +4,14 @@ use markdown::{
     Constructs, ParseOptions,
 };
 #[cfg(not(target_family = "wasm"))]
-use mathjax_svg_rs::{
-    render_tex as render_mathjax_tex, HorizontalAlign, Options as MathJaxOptions,
-};
-#[cfg(not(target_family = "wasm"))]
 use mermaid_rs_renderer::render as render_mermaid;
 use once_cell::sync::Lazy;
+#[cfg(not(target_family = "wasm"))]
+use ratex_layout::{layout, to_display_list, LayoutOptions};
+#[cfg(not(target_family = "wasm"))]
+use ratex_svg::{render_to_svg, SvgOptions};
+#[cfg(not(target_family = "wasm"))]
+use ratex_types::{color::Color, math_style::MathStyle};
 use regex::Regex;
 use std::{collections::HashMap, sync::Mutex};
 
@@ -24,19 +26,30 @@ use crate::{
     },
 };
 
-static MATH_SVG_CACHE: Lazy<Mutex<HashMap<(bool, String), SharedString>>> =
+static MATH_SVG_CACHE: Lazy<Mutex<HashMap<String, SharedString>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 static MERMAID_SVG_CACHE: Lazy<Mutex<HashMap<String, SharedString>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
+/// Pixels per em of a rendered formula.
+#[cfg(not(target_family = "wasm"))]
+const MATH_FONT_SIZE: f64 = 18.0;
+
+/// Stands for the text color until the theme's color is known. An unlikely
+/// color, so a formula's own `\color{black}` is left alone.
+#[cfg(not(target_family = "wasm"))]
+const MATH_TEXT_COLOR: Color = Color {
+    r: 1.0 / 255.0,
+    g: 2.0 / 255.0,
+    b: 3.0 / 255.0,
+    a: 1.0,
+};
+#[cfg(not(target_family = "wasm"))]
+const MATH_TEXT_COLOR_CSS: &str = "rgba(1,2,3,1)";
+
 fn normalize_svg(svg: &str) -> String {
     static SVG_OPEN_TAG_RE: Lazy<Regex> =
         Lazy::new(|| Regex::new(r"(?s)^<svg\b([^>]*)>").expect("valid svg tag regex"));
-    static WIDTH_EX_RE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r#"\bwidth="([0-9]*\.?[0-9]+)ex""#).expect("valid width ex regex"));
-    static HEIGHT_EX_RE: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(r#"\bheight="([0-9]*\.?[0-9]+)ex""#).expect("valid height ex regex")
-    });
     static STYLE_ATTR_RE: Lazy<Regex> =
         Lazy::new(|| Regex::new(r#"\sstyle="[^"]*""#).expect("valid style attr regex"));
     static XLINK_HREF_RE: Lazy<Regex> =
@@ -46,36 +59,10 @@ fn normalize_svg(svg: &str) -> String {
         return svg.to_string();
     };
 
-    let mut attributes = captures
-        .get(1)
-        .map(|value| value.as_str())
-        .unwrap_or("")
-        .to_string();
-
-    // GPUI's SVG decoding path does not consistently honor CSS `ex` lengths.
-    // Convert them to explicit px dimensions derived from MathJax's 16px font size.
-    attributes = WIDTH_EX_RE
-        .replace_all(&attributes, |caps: &regex::Captures| {
-            let ex = caps
-                .get(1)
-                .and_then(|v| v.as_str().parse::<f32>().ok())
-                .unwrap_or(0.0);
-            format!(r#"width="{:.3}px""#, ex * 8.0)
-        })
-        .into_owned();
-
-    attributes = HEIGHT_EX_RE
-        .replace_all(&attributes, |caps: &regex::Captures| {
-            let ex = caps
-                .get(1)
-                .and_then(|v| v.as_str().parse::<f32>().ok())
-                .unwrap_or(0.0);
-            format!(r#"height="{:.3}px""#, ex * 8.0)
-        })
-        .into_owned();
+    let attributes = captures.get(1).map(|value| value.as_str()).unwrap_or("");
 
     // `vertical-align` is an HTML/CSS concern; remove inline style to avoid parser quirks.
-    let normalized_attributes = STYLE_ATTR_RE.replace_all(&attributes, "");
+    let normalized_attributes = STYLE_ATTR_RE.replace_all(attributes, "");
     let open_tag_end = captures.get(0).map(|value| value.end()).unwrap_or(0);
 
     let normalized = format!("<svg{}>{}", normalized_attributes, &svg[open_tag_end..]);
@@ -85,25 +72,36 @@ fn normalize_svg(svg: &str) -> String {
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn render_math_svg(value: &str, display_mode: bool) -> Option<SharedString> {
-    let cache_key = (display_mode, value.to_string());
-    if let Some(cached) = MATH_SVG_CACHE.lock().ok()?.get(&cache_key).cloned() {
+fn render_math_svg(value: &str) -> Option<SharedString> {
+    if let Some(cached) = MATH_SVG_CACHE.lock().ok()?.get(value).cloned() {
         return Some(cached);
     }
 
-    let svg = render_mathjax_tex(
-        value,
-        &MathJaxOptions {
-            font_size: 16.0,
-            horizontal_align: HorizontalAlign::Center,
+    let formula = ratex_parser::parse(value).ok()?;
+    // The parser reports `$$x$$` on one line as inline math, so every formula
+    // is drawn in display style.
+    let options = LayoutOptions::default()
+        .with_style(MathStyle::Display)
+        .with_color(MATH_TEXT_COLOR);
+    let svg = render_to_svg(
+        &to_display_list(&layout(&formula, &options)),
+        &SvgOptions {
+            font_size: MATH_FONT_SIZE,
+            padding: 1.0,
+            stroke_width: 0.6,
+            embed_glyphs: true,
+            ..Default::default()
         },
-    )
-    .ok()?;
+    );
 
-    let svg: SharedString = normalize_svg(&svg).into();
+    // RaTeX sizes the image in `pt`, which would draw it a third too large.
+    let svg: SharedString = svg
+        .replacen("pt\"", "\"", 2)
+        .replace(MATH_TEXT_COLOR_CSS, "currentColor")
+        .into();
 
     if let Ok(mut cache) = MATH_SVG_CACHE.lock() {
-        cache.insert(cache_key, svg.clone());
+        cache.insert(value.to_string(), svg.clone());
     }
 
     Some(svg)
@@ -230,12 +228,17 @@ mod tests {
     }
 
     #[test]
-    fn print_math_svg_debug_output() {
-        let inline = render_math_svg(r"x^2 + y^2", false).expect("inline svg");
-        let block = render_math_svg(r"\\frac{a}{b}", true).expect("block svg");
+    fn math_takes_the_text_color_and_keeps_its_own() {
+        let svg = render_math_svg(r"\frac{a}{b} \color{red}{c}").expect("svg");
+        assert!(svg.contains(r#"fill="currentColor""#));
+        assert!(svg.contains("rgba(255,0,0,1)"));
+        assert!(!svg.contains(super::MATH_TEXT_COLOR_CSS));
+        assert!(!svg.contains("pt\""));
+    }
 
-        tracing::debug!("INLINE SVG:\n{}", inline);
-        tracing::debug!("BLOCK SVG:\n{}", block);
+    #[test]
+    fn invalid_math_is_not_rendered() {
+        assert!(render_math_svg(r"\frac{a}{").is_none());
     }
 }
 
@@ -491,7 +494,7 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeC
         Node::InlineMath(raw) => {
             text = raw.value.clone();
             #[cfg(not(target_family = "wasm"))]
-            if let Some(svg) = render_math_svg(&raw.value, false) {
+            if let Some(svg) = render_math_svg(&raw.value) {
                 paragraph.push_image(ImageNode {
                     url: raw.value.clone().into(),
                     alt: Some(raw.value.clone().into()),
@@ -829,7 +832,7 @@ fn ast_to_node(
         }
         Node::Math(val) => {
             #[cfg(not(target_family = "wasm"))]
-            if let Some(svg) = render_math_svg(&val.value, true) {
+            if let Some(svg) = render_math_svg(&val.value) {
                 let mut paragraph = Paragraph::default();
                 paragraph.push_image(ImageNode {
                     url: val.value.clone().into(),

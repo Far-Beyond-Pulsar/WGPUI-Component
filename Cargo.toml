@@ -58,10 +58,13 @@ html5ever                       = "0.39"
 itertools                       = "0.14"
 markdown                        = "1.0"
 markup5ever_rcdom               = "0.39"
-mathjax-svg-rs                  = "0.4"
 mermaid-rs-renderer             = { version = "0.2.2", default-features = false }
 num-traits                      = "0.2"
 paste                           = "1"
+ratex-layout                    = "0.1.16"
+ratex-parser                    = "0.1.16"
+ratex-svg                       = { version = "0.1.16", default-features = false, features = ["embed-fonts"] }
+ratex-types                     = "0.1.16"
 rust_decimal                    = "1.37"
 unicode-segmentation            = "1.12"
 tree-sitter-bash                = { version = "0.25"}
