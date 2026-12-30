@@ -756,6 +756,11 @@ impl<E: 'static, D: 'static> Canvas2d<E, D> {
         })
     }
 
+    /// Where its corner was drawn, in the window.
+    pub fn origin(&self) -> Point<Pixels> {
+        self.bounds.origin
+    }
+
     pub fn size(&self) -> Pt {
         (
             f32::from(self.bounds.size.width),
