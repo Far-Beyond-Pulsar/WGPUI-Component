@@ -1,6 +1,6 @@
 use anyhow::Result;
 use gpui::{Context, Entity, EntityInputHandler, Task, Window};
-use lsp_types::{request::Completion, CompletionContext, CompletionItem, CompletionResponse};
+use lsp_types::{CompletionContext, CompletionItem, CompletionResponse};
 use ropey::Rope;
 use std::{cell::RefCell, ops::Range, rc::Rc, time::Duration};
 
@@ -23,7 +23,7 @@ pub trait CompletionProvider {
     fn resolve_completions(
         &self,
         _completion_indices: Vec<usize>,
-        _completions: Rc<RefCell<Box<[Completion]>>>,
+        _completions: Rc<RefCell<Box<[CompletionItem]>>>,
         _: &mut Context<InputState>,
     ) -> Task<Result<bool>> {
         Task::ready(Ok(false))
@@ -144,7 +144,7 @@ impl InputState {
         });
 
         let completion_context = CompletionContext {
-            trigger_kind: lsp_types::CompletionTriggerKind::INVOKED,
+            trigger_kind: lsp_types::CompletionTriggerKind::Invoked,
             trigger_character: None,
         };
 
@@ -199,11 +199,11 @@ impl InputState {
 
                     match response {
                         Ok(provider_responses) => match provider_responses {
-                            CompletionResponse::Array(items) => {
+                            CompletionResponse::CompletionItemList(items) => {
                                 tracing::info!("📦 Received {} completions (Array)", items.len());
                                 completions.extend(items);
                             }
-                            CompletionResponse::List(list) => {
+                            CompletionResponse::CompletionList(list) => {
                                 tracing::info!(
                                     "📦 Received {} completions (isIncomplete: {})",
                                     list.items.len(),

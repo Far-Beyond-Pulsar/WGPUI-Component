@@ -187,20 +187,14 @@ impl InputState {
         cx: &mut Context<Self>,
     ) {
         // Handle external URLs (documentation links)
-        if location
-            .target_uri
-            .scheme()
-            .map(|s| s.as_str() == "https" || s.as_str() == "http")
-            == Some(true)
-        {
-            cx.open_url(&location.target_uri.to_string());
+        let uri: &str = location.target_uri.as_ref();
+        if uri.starts_with("https:") || uri.starts_with("http:") {
+            cx.open_url(uri);
             return;
         }
 
         // Parse file URI to get the path
-        let target_path = location
-            .target_uri
-            .as_str()
+        let target_path = uri
             .strip_prefix("file://")
             .and_then(|path| {
                 // Handle Windows paths that might have /C:/ format
@@ -232,7 +226,7 @@ impl InputState {
         } else {
             tracing::error!(
                 "⚠️  Failed to parse file path from URI: {}",
-                location.target_uri.as_str()
+                uri
             );
         }
     }

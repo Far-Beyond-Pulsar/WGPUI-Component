@@ -64,12 +64,15 @@ impl From<lsp_types::Diagnostic> for Diagnostic {
                 .map(Into::into)
                 .unwrap_or(DiagnosticSeverity::Info),
             code: value.code.map(|c| match c {
-                lsp_types::NumberOrString::Number(n) => SharedString::from(n.to_string()),
-                lsp_types::NumberOrString::String(s) => SharedString::from(s),
+                lsp_types::Code::Int(n) => SharedString::from(n.to_string()),
+                lsp_types::Code::String(s) => SharedString::from(s),
             }),
             code_description: value.code_description,
             source: value.source.map(|s| s.into()),
-            message: value.message.into(),
+            message: match value.message {
+                lsp_types::Message::String(text) => text.into(),
+                lsp_types::Message::MarkupContent(markup) => markup.value.into(),
+            },
             related_information: value.related_information,
             tags: value.tags,
             data: value.data,
@@ -89,10 +92,10 @@ pub enum DiagnosticSeverity {
 impl From<lsp_types::DiagnosticSeverity> for DiagnosticSeverity {
     fn from(value: lsp_types::DiagnosticSeverity) -> Self {
         match value {
-            lsp_types::DiagnosticSeverity::ERROR => Self::Error,
-            lsp_types::DiagnosticSeverity::WARNING => Self::Warning,
-            lsp_types::DiagnosticSeverity::INFORMATION => Self::Info,
-            lsp_types::DiagnosticSeverity::HINT => Self::Hint,
+            lsp_types::DiagnosticSeverity::Error => Self::Error,
+            lsp_types::DiagnosticSeverity::Warning => Self::Warning,
+            lsp_types::DiagnosticSeverity::Information => Self::Info,
+            lsp_types::DiagnosticSeverity::Hint => Self::Hint,
             _ => Self::Info, // Default to Info if unknown
         }
     }
