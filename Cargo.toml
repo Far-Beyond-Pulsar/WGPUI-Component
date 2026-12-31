@@ -14,7 +14,7 @@ edition = "2021"
 [workspace.dependencies]
 gpui-ce = {
     git = "https://github.com/Far-Beyond-Pulsar/WGPUI",
-    rev = "142c228ffeb0b95a3516ce8b14ec55daa61fba5a"
+    rev = "96342a903d13d69960c5b9a2304a1a79520701a8"
 }
 ui-macros = { path = "crates/ui-macros" }
 

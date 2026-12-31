@@ -2825,7 +2825,7 @@ dependencies = [
 [[package]]
 name = "gpui-ce"
 version = "1.0.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/WGPUI?rev=142c228ffeb0b95a3516ce8b14ec55daa61fba5a#142c228ffeb0b95a3516ce8b14ec55daa61fba5a"
+source = "git+https://github.com/Far-Beyond-Pulsar/WGPUI?rev=96342a903d13d69960c5b9a2304a1a79520701a8#96342a903d13d69960c5b9a2304a1a79520701a8"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -8257,7 +8257,7 @@ dependencies = [
  "env_logger",
  "getrandom 0.3.4",
  "getrandom 0.4.3",
- "gpui-ce 1.0.0 (git+https://github.com/Far-Beyond-Pulsar/WGPUI?rev=142c228ffeb0b95a3516ce8b14ec55daa61fba5a)",
+ "gpui-ce 1.0.0 (git+https://github.com/Far-Beyond-Pulsar/WGPUI?rev=96342a903d13d69960c5b9a2304a1a79520701a8)",
  "gpui_sum_tree",
  "html5ever 0.39.0",
  "image",
