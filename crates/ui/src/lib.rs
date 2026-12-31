@@ -39,12 +39,6 @@ mod time;
 mod title_bar;
 pub mod utils;
 
-// Compatibility types for legacy GPUI APIs that were removed upstream.
-pub mod gpu_compat;
-
-// Re-export compatibility types at crate root so other crates can import them
-// using `ui::GpuTextureHandle`/`ui::GpuCanvasSource` just like before.
-pub use gpu_compat::{gpu_canvas as gpu_canvas_element, GpuCanvasSource, GpuTextureHandle};
 pub mod component; // Component-based UI architecture
 #[cfg(not(target_family = "wasm"))]
 pub mod registry;
