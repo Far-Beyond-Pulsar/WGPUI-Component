@@ -236,6 +236,16 @@ impl ThemeRegistry {
 
                     match serde_json::from_str::<ThemeSet>(&file_content) {
                         Ok(theme_set) => {
+                            let unknown = serde_json::from_str(&file_content)
+                                .map(|file| ThemeSet::unknown_names(&file))
+                                .unwrap_or_default();
+                            if !unknown.is_empty() {
+                                tracing::warn!(
+                                    "{}: no such names in a theme, ignored: {}",
+                                    path.display(),
+                                    unknown.join(", ")
+                                );
+                            }
                             themes.extend(theme_set.themes);
                         }
                         Err(e) => {

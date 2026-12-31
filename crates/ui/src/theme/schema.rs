@@ -1,9 +1,13 @@
-use std::{rc::Rc, sync::Arc};
+use std::{
+    rc::Rc,
+    sync::{Arc, LazyLock},
+};
 
 use anyhow::Result;
 use gpui::{Hsla, SharedString, WindowBackgroundAppearance};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{
     highlighter::{HighlightTheme, HighlightThemeStyle},
@@ -53,6 +57,7 @@ impl From<ThemeWindowBackground> for WindowBackgroundAppearance {
 /// Represents a theme configuration.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct ThemeSet {
     /// The name of the theme set.
     pub name: SharedString,
@@ -71,6 +76,7 @@ pub struct ThemeSet {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
+#[schemars(deny_unknown_fields)]
 pub struct ThemeConfig {
     /// Whether this theme is the default theme.
     pub is_default: bool,
@@ -106,6 +112,7 @@ pub struct ThemeConfig {
 }
 
 #[derive(Debug, Default, Clone, JsonSchema, Serialize, Deserialize)]
+#[schemars(deny_unknown_fields)]
 pub struct ThemeConfigColors {
     /// Used for accents such as hover background on MenuItem, ListItem, etc.
     #[serde(rename = "accent.background")]
@@ -431,6 +438,66 @@ pub struct ThemeConfigColors {
     yellow_light: Option<String>,
 }
 
+/// The JSON schema of a theme file. It allows only names that are read, except
+/// under `highlight`: a style of a Zed theme fits there and has more names.
+static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    let mut schema = schemars::schema_for!(ThemeSet).to_value();
+    // What a theme file names its schema with.
+    schema["properties"]["$schema"] = serde_json::json!({ "type": "string" });
+    schema
+});
+
+impl ThemeSet {
+    /// The JSON schema of a theme file, for an editor to check it with.
+    pub fn json_schema() -> &'static Value {
+        &SCHEMA
+    }
+
+    /// The names in a theme file that no code reads, such as
+    /// `themes.0.colors.link.foreground`. Reading a theme skips them.
+    pub fn unknown_names(theme_file: &Value) -> Vec<String> {
+        let mut unknown = Vec::new();
+        find_unknown(theme_file, &SCHEMA, "", &mut unknown);
+        unknown
+    }
+}
+
+fn find_unknown(value: &Value, schema: &Value, path: &str, unknown: &mut Vec<String>) {
+    let at = |name: &dyn std::fmt::Display| match path {
+        "" => name.to_string(),
+        path => format!("{path}.{name}"),
+    };
+    if let Some(target) = schema["$ref"].as_str() {
+        if let Some(target) = SCHEMA.pointer(target.trim_start_matches('#')) {
+            find_unknown(value, target, path, unknown);
+        }
+    }
+    // An optional value: one of these is `null`.
+    for schema in schema["anyOf"].as_array().into_iter().flatten() {
+        find_unknown(value, schema, path, unknown);
+    }
+    match value {
+        Value::Object(object) => {
+            let Some(known) = schema["properties"].as_object() else {
+                return;
+            };
+            for (name, value) in object {
+                match known.get(name) {
+                    Some(schema) => find_unknown(value, schema, &at(name), unknown),
+                    None if schema["additionalProperties"] == false => unknown.push(at(name)),
+                    None => {}
+                }
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                find_unknown(item, &schema["items"], &at(&index), unknown);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Try to parse HEX color, `#RRGGBB` or `#RRGGBBAA`
 fn try_parse_color(color: &str) -> Result<Hsla> {
     let rgba = gpui::Rgba::try_from(color)?;
@@ -705,8 +772,45 @@ impl Theme {
 
 #[cfg(test)]
 mod tests {
-    use super::try_parse_color;
+    use super::{try_parse_color, ThemeSet};
     use gpui::hsla;
+
+    #[test]
+    fn a_name_that_no_code_reads_is_found_at_every_level() {
+        let file = serde_json::json!({
+            "$schema": "https://example.com",
+            "name": "Mine",
+            "themes": [{
+                "name": "Mine Dark",
+                "auhtor": "Me",
+                "colors": { "link": "#000000", "link.foreground": "#000000" },
+                "highlight": { "version_control.added": "#000000" },
+            }],
+        });
+        let mut unknown = ThemeSet::unknown_names(&file);
+        unknown.sort();
+        assert_eq!(
+            unknown,
+            ["themes.0.auhtor", "themes.0.colors.link.foreground"]
+        );
+    }
+
+    #[test]
+    fn every_name_in_our_themes_is_read() {
+        let themes = concat!(env!("CARGO_MANIFEST_DIR"), "/themes");
+        let mut unknown = Vec::new();
+        for entry in std::fs::read_dir(themes).unwrap() {
+            let path = entry.unwrap().path();
+            let file = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            let names = ThemeSet::unknown_names(&file);
+            unknown.extend(
+                names
+                    .iter()
+                    .map(|name| format!("{}: {name}", path.display())),
+            );
+        }
+        assert!(unknown.is_empty(), "{unknown:#?}");
+    }
 
     #[test]
     fn test_try_parse_color() {
