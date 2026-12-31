@@ -1,3 +1,4 @@
+mod cache;
 mod format;
 mod inline;
 mod node;

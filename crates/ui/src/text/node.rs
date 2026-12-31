@@ -22,6 +22,8 @@ use ropey::Rope;
 use std::sync::Mutex;
 
 #[cfg(not(target_family = "wasm"))]
+use super::cache::Cache;
+#[cfg(not(target_family = "wasm"))]
 use crate::highlighter::SyntaxHighlighter;
 use crate::{
     h_flex,
@@ -345,6 +347,55 @@ impl Paragraph {
     }
 }
 
+/// The blocks whose styles are kept: more than an answer on screen holds.
+#[cfg(not(target_family = "wasm"))]
+const STYLED_BLOCKS: usize = 256;
+
+/// A language, a code and the hash of the theme it was coloured with.
+#[cfg(not(target_family = "wasm"))]
+type StyledKey = (SharedString, SharedString, u64);
+
+#[cfg(not(target_family = "wasm"))]
+type Styles = Vec<(Range<usize>, HighlightStyle)>;
+
+/// The styles of a code block. A block that did not change since it was last
+/// made is not parsed again.
+#[cfg(not(target_family = "wasm"))]
+fn code_styles(code: &SharedString, lang: &SharedString, theme: &HighlightTheme) -> Styles {
+    static CACHE: Lazy<Mutex<Cache<StyledKey, Styles>>> =
+        Lazy::new(|| Mutex::new(Cache::new(STYLED_BLOCKS)));
+
+    let mut hasher = DefaultHasher::new();
+    theme.hash(&mut hasher);
+    let key = (lang.clone(), code.clone(), hasher.finish());
+    if let Ok(mut cache) = CACHE.lock() {
+        if let Some(styles) = cache.get(&key) {
+            return styles;
+        }
+    }
+    let styles = parse_styles(code, lang, theme);
+    if let Ok(mut cache) = CACHE.lock() {
+        cache.insert(key, styles.clone());
+    }
+    styles
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn parse_styles(code: &str, lang: &str, theme: &HighlightTheme) -> Styles {
+    let mut highlighter = SyntaxHighlighter::new(lang);
+    highlighter.update(None, &Rope::from_str(code));
+    highlighter.styles(&(0..code.len()), theme)
+}
+
+#[cfg(target_family = "wasm")]
+fn code_styles(
+    _: &SharedString,
+    _: &SharedString,
+    _: &HighlightTheme,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    Vec::new()
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct CodeBlock {
     lang: Option<SharedString>,
@@ -368,14 +419,9 @@ impl CodeBlock {
         style: &TextViewStyle,
         highlight_theme: &HighlightTheme,
     ) -> Self {
-        let mut styles = vec![];
-        if let Some(lang) = &lang {
-            #[cfg(not(target_family = "wasm"))]
-            {
-                let mut highlighter = SyntaxHighlighter::new(&lang);
-                highlighter.update(None, &Rope::from_str(code.as_str()));
-                styles = highlighter.styles(&(0..code.len()), highlight_theme);
-            }
+        let styles = match &lang {
+            Some(lang) => code_styles(&code, lang, highlight_theme),
+            None => Vec::new(),
         };
 
         Self {
@@ -1653,5 +1699,64 @@ impl Node {
         }
         .trim()
         .to_string()
+    }
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod highlight_tests {
+    use super::*;
+
+    const BLOCK: &str = "/// Adds the numbers.\nfn sum(values: &[u32]) -> u32 {\n    let mut total = 0;\n    for value in values {\n        total += value;\n    }\n    total\n}\n";
+
+    #[test]
+    fn an_unchanged_block_has_the_styles_of_its_first_parse() {
+        let theme = HighlightTheme::default_dark();
+        let code = SharedString::from(BLOCK);
+        let lang = SharedString::from("rust");
+        let first = code_styles(&code, &lang, &theme);
+        assert_eq!(first, parse_styles(&code, &lang, &theme));
+        assert_eq!(first, code_styles(&code, &lang, &theme));
+    }
+
+    /// The time an answer of five code blocks, streamed in 100 pieces, spends
+    /// on highlighting. Run with `--release -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a timing, not a check"]
+    fn time_a_streamed_answer() {
+        let theme = HighlightTheme::default_dark();
+        let lang = SharedString::from("rust");
+        // About 16 kB of code in all.
+        let answer: String = (0..5)
+            .map(|n| format!("// {n}\n{}", BLOCK.repeat(22)))
+            .collect::<Vec<_>>()
+            .join("\u{0}");
+        let pieces: Vec<Vec<SharedString>> = (1..=100)
+            .map(|piece| {
+                let end = answer.len() * piece / 100;
+                answer[..end]
+                    .split('\u{0}')
+                    .map(|code| code.to_string().into())
+                    .collect()
+            })
+            .collect();
+        for (name, styles) in [
+            (
+                "parsing every block",
+                parse as fn(&SharedString, &SharedString, &HighlightTheme) -> Styles,
+            ),
+            ("with the cache", code_styles),
+        ] {
+            let start = std::time::Instant::now();
+            for blocks in &pieces {
+                for code in blocks {
+                    std::hint::black_box(styles(code, &lang, &theme));
+                }
+            }
+            println!("{name}: {:?} ({} bytes)", start.elapsed(), answer.len());
+        }
+    }
+
+    fn parse(code: &SharedString, lang: &SharedString, theme: &HighlightTheme) -> Styles {
+        parse_styles(code, lang, theme)
     }
 }
