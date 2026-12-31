@@ -6,7 +6,7 @@ use gpui::{
     HighlightStyle, InteractiveElement as _, IntoElement, ParentElement, Pixels, Point, Render,
     RenderOnce, SharedString, Styled, StyledText, Subscription, Window,
 };
-use lsp_types::{CompletionItem, CompletionTextEdit};
+use lsp_types::{CompletionItem, CompletionItemTextEdit};
 
 const MAX_MENU_WIDTH: Pixels = px(320.);
 const MAX_MENU_HEIGHT: Pixels = px(240.);
@@ -341,59 +341,59 @@ impl RenderOnce for CompletionMenuItem {
             .kind
         {
             // Functions / methods / constructors  →  purple (matches VSCode/Zed)
-            Some(lsp_types::CompletionItemKind::FUNCTION)
-            | Some(lsp_types::CompletionItemKind::METHOD)
-            | Some(lsp_types::CompletionItemKind::CONSTRUCTOR) => {
+            Some(lsp_types::CompletionItemKind::Function)
+            | Some(lsp_types::CompletionItemKind::Method)
+            | Some(lsp_types::CompletionItemKind::Constructor) => {
                 (IconName::SigmaFunction, |t| t.magenta)
             }
             // Nominal types (struct / class)  →  cyan
-            Some(lsp_types::CompletionItemKind::STRUCT)
-            | Some(lsp_types::CompletionItemKind::CLASS) => (IconName::Cube, |t| t.cyan),
+            Some(lsp_types::CompletionItemKind::Struct)
+            | Some(lsp_types::CompletionItemKind::Class) => (IconName::Cube, |t| t.cyan),
             // Enum / enum member  →  yellow
-            Some(lsp_types::CompletionItemKind::ENUM)
-            | Some(lsp_types::CompletionItemKind::ENUM_MEMBER) => {
+            Some(lsp_types::CompletionItemKind::Enum)
+            | Some(lsp_types::CompletionItemKind::EnumMember) => {
                 (IconName::CodeBracketsSquare, |t| t.yellow)
             }
             // Interfaces / traits  →  blue
-            Some(lsp_types::CompletionItemKind::INTERFACE) => (IconName::CodeBrackets, |t| t.blue),
+            Some(lsp_types::CompletionItemKind::Interface) => (IconName::CodeBrackets, |t| t.blue),
             // Modules / namespaces / folders  →  muted foreground
-            Some(lsp_types::CompletionItemKind::MODULE)
-            | Some(lsp_types::CompletionItemKind::FOLDER) => {
+            Some(lsp_types::CompletionItemKind::Module)
+            | Some(lsp_types::CompletionItemKind::Folder) => {
                 (IconName::FolderOpen, |t| t.muted_foreground)
             }
             // Struct fields / properties  →  cyan (lighter shade)
-            Some(lsp_types::CompletionItemKind::FIELD)
-            | Some(lsp_types::CompletionItemKind::PROPERTY) => {
+            Some(lsp_types::CompletionItemKind::Field)
+            | Some(lsp_types::CompletionItemKind::Property) => {
                 (IconName::InputField, |t| t.cyan_light)
             }
             // Local variables  →  blue (lighter)
-            Some(lsp_types::CompletionItemKind::VARIABLE) => (IconName::Code, |t| t.blue_light),
+            Some(lsp_types::CompletionItemKind::Variable) => (IconName::Code, |t| t.blue_light),
             // Constants / values / units  →  red/orange
-            Some(lsp_types::CompletionItemKind::CONSTANT)
-            | Some(lsp_types::CompletionItemKind::VALUE)
-            | Some(lsp_types::CompletionItemKind::UNIT) => (IconName::FxTag, |t| t.red_light),
+            Some(lsp_types::CompletionItemKind::Constant)
+            | Some(lsp_types::CompletionItemKind::Value)
+            | Some(lsp_types::CompletionItemKind::Unit) => (IconName::FxTag, |t| t.red_light),
             // Keywords  →  primary accent
-            Some(lsp_types::CompletionItemKind::KEYWORD) => (IconName::Key, |t| t.primary),
+            Some(lsp_types::CompletionItemKind::Keyword) => (IconName::Key, |t| t.primary),
             // Snippets  →  green
-            Some(lsp_types::CompletionItemKind::SNIPPET) => {
+            Some(lsp_types::CompletionItemKind::Snippet) => {
                 (IconName::CodeBracketsSquare, |t| t.green)
             }
             // Generic type parameters  →  yellow (lighter)
-            Some(lsp_types::CompletionItemKind::TYPE_PARAMETER) => {
+            Some(lsp_types::CompletionItemKind::TypeParameter) => {
                 (IconName::Type, |t| t.yellow_light)
             }
             // Colors  →  magenta
-            Some(lsp_types::CompletionItemKind::COLOR) => {
+            Some(lsp_types::CompletionItemKind::Color) => {
                 (IconName::FillColor, |t| t.magenta_light)
             }
             // Events  →  warning orange
-            Some(lsp_types::CompletionItemKind::EVENT) => (IconName::Flash, |t| t.warning),
+            Some(lsp_types::CompletionItemKind::Event) => (IconName::Flash, |t| t.warning),
             // Operators  →  red
-            Some(lsp_types::CompletionItemKind::OPERATOR) => (IconName::Fx, |t| t.red),
+            Some(lsp_types::CompletionItemKind::Operator) => (IconName::Fx, |t| t.red),
             // Files / references / plain text  →  muted
-            Some(lsp_types::CompletionItemKind::FILE)
-            | Some(lsp_types::CompletionItemKind::REFERENCE)
-            | Some(lsp_types::CompletionItemKind::TEXT) => {
+            Some(lsp_types::CompletionItemKind::File)
+            | Some(lsp_types::CompletionItemKind::Reference)
+            | Some(lsp_types::CompletionItemKind::Text) => {
                 (IconName::Notes, |t| t.muted_foreground)
             }
             // Unknown / unset  →  foreground
@@ -577,12 +577,12 @@ impl CompletionMenu {
                 let mut new_text = item.label.clone();
                 if let Some(text_edit) = item.text_edit.as_ref() {
                     match text_edit {
-                        CompletionTextEdit::Edit(edit) => {
+                        CompletionItemTextEdit::TextEdit(edit) => {
                             new_text = edit.new_text.clone();
                             range.start = editor.text.position_to_offset(&edit.range.start);
                             range.end = editor.text.position_to_offset(&edit.range.end);
                         }
-                        CompletionTextEdit::InsertAndReplace(edit) => {
+                        CompletionItemTextEdit::InsertReplaceEdit(edit) => {
                             new_text = edit.new_text.clone();
                             range.start = editor.text.position_to_offset(&edit.replace.start);
                             range.end = editor.text.position_to_offset(&edit.replace.end);

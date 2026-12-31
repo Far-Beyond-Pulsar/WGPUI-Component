@@ -84,8 +84,8 @@ impl ComprehensiveCompletionProvider {
 
                 if let Ok(lsp_response) = lsp_task.await {
                     match lsp_response {
-                        CompletionResponse::Array(items) => combined.extend(items),
-                        CompletionResponse::List(list) => combined.extend(list.items),
+                        CompletionResponse::CompletionItemList(items) => combined.extend(items),
+                        CompletionResponse::CompletionList(list) => combined.extend(list.items),
                     }
                 }
 
@@ -98,7 +98,7 @@ impl ComprehensiveCompletionProvider {
                 });
                 combined.dedup_by(|a, b| a.label == b.label);
 
-                Ok(CompletionResponse::Array(combined))
+                Ok(CompletionResponse::CompletionItemList(combined))
             });
         }
 
@@ -110,7 +110,7 @@ impl ComprehensiveCompletionProvider {
         );
 
         // Return immediately if no LSP provider
-        Task::ready(Ok(CompletionResponse::Array(all_completions)))
+        Task::ready(Ok(CompletionResponse::CompletionItemList(all_completions)))
     }
 
     /// Detect the language from the rope content
@@ -343,7 +343,7 @@ impl DictionaryProvider {
             if word.starts_with(&prefix_lower) && word != &prefix_lower {
                 completions.push(CompletionItem {
                     label: word.clone(),
-                    kind: Some(CompletionItemKind::TEXT),
+                    kind: Some(CompletionItemKind::Text),
                     detail: Some("Document".to_string()),
                     sort_text: Some(format!("y_{}", word)), // Medium-high priority
                     ..Default::default()
@@ -356,7 +356,7 @@ impl DictionaryProvider {
             if word.starts_with(&prefix_lower) && word != &prefix_lower {
                 completions.push(CompletionItem {
                     label: word.clone(),
-                    kind: Some(CompletionItemKind::TEXT),
+                    kind: Some(CompletionItemKind::Text),
                     detail: Some("Common".to_string()),
                     sort_text: Some(format!("z_{}", word)), // Medium priority
                     ..Default::default()
@@ -376,7 +376,7 @@ impl DictionaryProvider {
                 if !self.learned_words.contains(word) && !self.common_words.contains(word) {
                     completions.push(CompletionItem {
                         label: word.clone(),
-                        kind: Some(CompletionItemKind::TEXT),
+                        kind: Some(CompletionItemKind::Text),
                         detail: Some("Dictionary".to_string()),
                         sort_text: Some(format!("zz_{}", word)), // Lowest priority
                         ..Default::default()
@@ -620,7 +620,7 @@ impl LanguageProvider {
             if keyword.starts_with(&current_word) {
                 completions.push(CompletionItem {
                     label: keyword.clone(),
-                    kind: Some(CompletionItemKind::KEYWORD),
+                    kind: Some(CompletionItemKind::Keyword),
                     detail: Some("Keyword".to_string()),
                     sort_text: Some(format!("a_{}", keyword)), // High priority
                     ..Default::default()
@@ -633,10 +633,10 @@ impl LanguageProvider {
             if trigger.starts_with(&current_word) {
                 completions.push(CompletionItem {
                     label: trigger.clone(),
-                    kind: Some(CompletionItemKind::SNIPPET),
+                    kind: Some(CompletionItemKind::Snippet),
                     detail: Some(description.clone()),
                     insert_text: Some(snippet.clone()),
-                    insert_text_format: Some(InsertTextFormat::SNIPPET),
+                    insert_text_format: Some(InsertTextFormat::Snippet),
                     sort_text: Some(format!("b_{}", trigger)), // High priority
                     ..Default::default()
                 });
@@ -724,7 +724,7 @@ impl ClosureProvider {
             // Create a completion item for the closing bracket
             Some(CompletionItem {
                 label: format!("{}{}", ch, closing),
-                kind: Some(CompletionItemKind::TEXT),
+                kind: Some(CompletionItemKind::Text),
                 detail: Some("Auto-close".to_string()),
                 insert_text: Some(closing.to_string()),
                 sort_text: Some("aaa_closure".to_string()), // Highest priority

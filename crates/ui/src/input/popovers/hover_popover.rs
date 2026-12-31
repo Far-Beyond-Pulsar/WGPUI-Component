@@ -106,24 +106,24 @@ impl Render for HoverPopover {
         };
 
         let contents = match hover.contents.clone() {
-            lsp_types::HoverContents::Scalar(scalar) => match scalar {
+            lsp_types::Contents::MarkedString(scalar) => match scalar {
                 lsp_types::MarkedString::String(s) => s,
-                lsp_types::MarkedString::LanguageString(ls) => {
+                lsp_types::MarkedString::MarkedStringWithLanguage(ls) => {
                     // Format code blocks properly
                     format!("```{}\n{}\n```", ls.language, ls.value)
                 }
             },
-            lsp_types::HoverContents::Array(arr) => arr
+            lsp_types::Contents::MarkedStringList(arr) => arr
                 .into_iter()
                 .map(|item| match item {
                     lsp_types::MarkedString::String(s) => s,
-                    lsp_types::MarkedString::LanguageString(ls) => {
+                    lsp_types::MarkedString::MarkedStringWithLanguage(ls) => {
                         format!("```{}\n{}\n```", ls.language, ls.value)
                     }
                 })
                 .collect::<Vec<_>>()
                 .join("\n\n"),
-            lsp_types::HoverContents::Markup(markup) => markup.value,
+            lsp_types::Contents::MarkupContent(markup) => markup.value,
         };
 
         // Get the editor's input_bounds to convert window coords to element coords

@@ -132,7 +132,7 @@ impl InputState {
 
         // Trigger completions
         let trigger = lsp_types::CompletionContext {
-            trigger_kind: lsp_types::CompletionTriggerKind::INVOKED,
+            trigger_kind: lsp_types::CompletionTriggerKind::Invoked,
             trigger_character: None,
         };
 
@@ -144,8 +144,8 @@ impl InputState {
             cx.spawn_in(window, async move |editor, cx| {
                 if let Ok(response) = completion_task.await {
                     let items = match response {
-                        lsp_types::CompletionResponse::Array(items) => items,
-                        lsp_types::CompletionResponse::List(list) => list.items,
+                        lsp_types::CompletionResponse::CompletionItemList(items) => items,
+                        lsp_types::CompletionResponse::CompletionList(list) => list.items,
                     };
 
                     if !items.is_empty() {

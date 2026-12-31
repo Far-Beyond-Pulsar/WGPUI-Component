@@ -10,7 +10,7 @@ use gpui::{
     StyleRefinement, Styled, Subscription, Task, Window,
 };
 use lsp_types::{
-    CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit, Diagnostic,
+    CompletionItem, CompletionItemKind, CompletionItemTextEdit, CompletionResponse, Diagnostic,
     DiagnosticSeverity, Position, TextEdit,
 };
 use ropey::Rope;
@@ -360,7 +360,7 @@ fn rust_to_style(mut style: StyleRefinement, source: &str) -> (StyleRefinement, 
             style,
             vec![Diagnostic {
                 range: lsp_types::Range::new(start_pos, end_pos),
-                severity: Some(DiagnosticSeverity::ERROR),
+                severity: Some(DiagnosticSeverity::Error),
                 message: "expected `div()`".into(),
                 ..Default::default()
             }],
@@ -410,8 +410,8 @@ fn rust_to_style(mut style: StyleRefinement, source: &str) -> (StyleRefinement, 
                 let end = rope.offset_to_position(offset);
                 let diagnostic = lsp_types::Diagnostic {
                     range: lsp_types::Range::new(start, end),
-                    severity: Some(DiagnosticSeverity::ERROR),
-                    message,
+                    severity: Some(DiagnosticSeverity::Error),
+                    message: message.into(),
                     ..Default::default()
                 };
 
@@ -1487,7 +1487,7 @@ impl CompletionProvider for LspProvider {
         let start = offset.saturating_sub(left_offset);
         let trigger_character = rope.slice(start..offset).to_string();
         if !trigger_character.starts_with('.') {
-            return Task::ready(Ok(CompletionResponse::Array(vec![])));
+            return Task::ready(Ok(CompletionResponse::CompletionItemList(vec![])));
         }
 
         let start_pos = rope.offset_to_position(start);
@@ -1503,13 +1503,13 @@ impl CompletionProvider for LspProvider {
                         Some(CompletionItem {
                             label: name.to_string(),
                             filter_text: Some(prefix.to_string()),
-                            kind: Some(CompletionItemKind::METHOD),
+                            kind: Some(CompletionItemKind::Method),
                             detail: Some("()".to_string()),
                             documentation: method
                                 .documentation
                                 .as_ref()
                                 .map(|doc| lsp_types::Documentation::String(doc.to_string())),
-                            text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                            text_edit: Some(CompletionItemTextEdit::TextEdit(TextEdit {
                                 range: lsp_types::Range {
                                     start: start_pos,
                                     end: end_pos,
@@ -1524,7 +1524,7 @@ impl CompletionProvider for LspProvider {
                 })
                 .collect::<Vec<_>>();
 
-            Ok(CompletionResponse::Array(styles))
+            Ok(CompletionResponse::CompletionItemList(styles))
         })
     }
 
@@ -1578,10 +1578,10 @@ mod tests {
         );
 
         assert_eq!(diagnostics.len(), 2);
-        assert_eq!(diagnostics[0].message, "unknown method `unknown_method`");
+        assert_eq!(diagnostics[0].message, "unknown method `unknown_method`".into());
         assert_eq!(diagnostics[0].range.start, Position::new(4, 9));
         assert_eq!(diagnostics[0].range.end, Position::new(4, 23));
-        assert_eq!(diagnostics[1].message, "unknown method `bad_method`");
+        assert_eq!(diagnostics[1].message, "unknown method `bad_method`".into());
         assert_eq!(diagnostics[1].range.start, Position::new(5, 9));
         assert_eq!(diagnostics[1].range.end, Position::new(5, 19));
     }
