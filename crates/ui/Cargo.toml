@@ -86,7 +86,7 @@ enum-iterator  = "2.3"
 gpui_sum_tree  = "0.2.2"
 html5ever      = "0.39"
 itertools      = "0.14"
-markdown       = "1.0"
+pulldown-cmark = { version = "0.13", default-features = false }
 markup5ever_rcdom = "0.39"
 num-traits     = "0.2"
 paste          = "1"
