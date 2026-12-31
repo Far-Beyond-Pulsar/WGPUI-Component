@@ -18,7 +18,7 @@ jobs:
     - uses: actions/checkout@v4
       with:
         repository: Far-Beyond-Pulsar/Pulsar-Native
-        ref: 12d830e03b8405b8411d19e91d24c14437d6d369
+        ref: 7b50d4cfd88ce8234a6da409a6eeacdd9043b1ca
         submodules: recursive
         path: pulsar
     - uses: actions/checkout@v4

@@ -20,8 +20,8 @@ use std::sync::{Arc, OnceLock};
 
 pub use dock::*;
 pub use lazy_panel::{
-    set_icon_resolver, sleeping_leaf_color, sweep_idle, with_sleeping_badge, LazyBuilder,
-    LazyPanel, LazyPrepare, TabLife,
+    set_icon_resolver, set_panic_reporter, sleeping_leaf_color, sweep_idle, with_sleeping_badge,
+    LazyBuilder, LazyPanel, LazyPrepare, TabLife,
 };
 pub use panel::*;
 pub use popout::{

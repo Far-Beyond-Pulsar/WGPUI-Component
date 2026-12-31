@@ -185,7 +185,16 @@ impl LazyPanel {
         }
         let builder = self.builder.clone();
         let state = self.state.clone();
-        match builder(&state, window, cx) {
+        // A panel that panics while being built costs its own tab, not the app.
+        let built = cx
+            .catch_panic(|cx| builder(&state, window, cx))
+            .unwrap_or_else(|_| {
+                if let Some(report) = PANIC_REPORTER.get() {
+                    report(&format!("building the {} tab panicked", self.name));
+                }
+                None
+            });
+        match built {
             Some(panel) => {
                 self.name = panel.panel_name(cx);
                 self.label = panel.tab_name(cx);
@@ -545,6 +554,14 @@ pub fn with_sleeping_badge(icon: impl IntoElement, leaf_size: gpui::Pixels) -> g
         )
 }
 
+static PANIC_REPORTER: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+/// Told about each tab builder that panicked and was survived. Set once by the
+/// app; later calls are ignored.
+pub fn set_panic_reporter(reporter: fn(&str)) {
+    _ = PANIC_REPORTER.set(reporter);
+}
+
 static ICON_RESOLVER: std::sync::OnceLock<fn(&std::path::Path) -> Option<IconName>> =
     std::sync::OnceLock::new();
 
@@ -552,4 +569,43 @@ static ICON_RESOLVER: std::sync::OnceLock<fn(&std::path::Path) -> Option<IconNam
 /// the app; later calls are ignored.
 pub fn set_icon_resolver(resolver: fn(&std::path::Path) -> Option<IconName>) {
     _ = ICON_RESOLVER.set(resolver);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+
+    struct Empty;
+
+    impl Render for Empty {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            gpui::div()
+        }
+    }
+
+    #[gpui::test]
+    fn a_panel_that_panics_while_being_built_leaves_the_app_running(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        // A nested update is what a panel's constructor does.
+        let builder: LazyBuilder = Arc::new(|_, _, cx| {
+            let inner = cx.new(|_| 0u32);
+            inner.update(cx, |_, _| panic!("this panel cannot be built"))
+        });
+        let state = PanelState {
+            panel_name: "Broken".into(),
+            ..Default::default()
+        };
+        let panel = cx.update(|cx| LazyPanel::sleeping(state, builder, cx));
+        let panel = panel.view().downcast::<LazyPanel>().expect("a lazy panel");
+        let (_, cx) = cx.add_window_view(|_, _| Empty);
+
+        cx.update(|window, cx| panel.update(cx, |panel, cx| panel.wake_now(window, cx)));
+
+        panel.update(cx, |panel, _| {
+            assert!(panel.failed, "the tab says it could not be opened");
+            assert_eq!(panel.life, TabLife::Sleeping);
+            assert!(panel.inner.is_none());
+        });
+    }
 }
