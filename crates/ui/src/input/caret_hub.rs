@@ -5,10 +5,16 @@
 //! the hub for the other people's carets in that field (drawn in their
 //! colors) and tells it where its own caret is while it has focus. Nothing
 //! happens for an input without a field name or an app without a hub.
+//!
+//! When the others' carets change the app calls [`CaretHub::carets_changed`],
+//! which redraws the named inputs and nothing else.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui::{Global, SharedString};
+use gpui::{App, Entity, EntityId, Global, SharedString, WeakEntity};
+
+use super::InputState;
 
 /// What the app knows about the others' carets.
 pub trait CaretSource: Send + Sync {
@@ -48,6 +54,40 @@ pub struct RemoteCaret {
 pub struct CaretHub(pub Arc<dyn CaretSource>);
 
 impl Global for CaretHub {}
+
+/// The named inputs that have been painted while a hub was installed.
+#[derive(Default)]
+struct CaretFields(HashMap<EntityId, WeakEntity<InputState>>);
+
+impl Global for CaretFields {}
+
+impl CaretHub {
+    /// Redraw the named inputs: the others' carets changed.
+    pub fn carets_changed(cx: &mut App) {
+        let Some(fields) = cx.try_global::<CaretFields>() else {
+            return;
+        };
+        let fields: Vec<_> = fields.0.values().filter_map(WeakEntity::upgrade).collect();
+        cx.global_mut::<CaretFields>()
+            .0
+            .retain(|_, field| field.upgrade().is_some());
+        for field in fields {
+            field.update(cx, |_, cx| cx.notify());
+        }
+    }
+
+    pub(super) fn watch(input: &Entity<InputState>, cx: &mut App) {
+        let id = input.entity_id();
+        if !cx
+            .try_global::<CaretFields>()
+            .is_some_and(|fields| fields.0.contains_key(&id))
+        {
+            cx.default_global::<CaretFields>()
+                .0
+                .insert(id, input.downgrade());
+        }
+    }
+}
 
 /// How long another person's caret takes to cover most of a move, seconds.
 const CARET_GLIDE: f32 = 0.045;

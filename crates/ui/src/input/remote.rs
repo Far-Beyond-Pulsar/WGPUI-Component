@@ -130,6 +130,9 @@ pub(super) fn prepaint(
         return None;
     }
     let focused = state.focus_handle.is_focused(window);
+    if state.collab_field.is_some() && cx.has_global::<CaretHub>() {
+        CaretHub::watch(entity, cx);
+    }
     publish(entity, focused, window, cx);
 
     let state = entity.read(cx);
