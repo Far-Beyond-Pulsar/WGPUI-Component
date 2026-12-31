@@ -10,8 +10,6 @@ doctest = false
 
 [features]
 default = []
-# Real byte-stream transport (std::net, length-prefixed frames).
-tcp = []
 # A CRDT text document (`text::TextDoc`, Loro).
 text = ["dep:loro"]
 
