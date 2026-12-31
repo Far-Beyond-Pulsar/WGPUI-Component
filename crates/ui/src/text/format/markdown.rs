@@ -13,11 +13,12 @@ use ratex_svg::{render_to_svg, SvgOptions};
 #[cfg(not(target_family = "wasm"))]
 use ratex_types::{color::Color, math_style::MathStyle};
 use regex::Regex;
-use std::{collections::HashMap, sync::Mutex};
+use std::sync::Mutex;
 
 use crate::{
     highlighter::HighlightTheme,
     text::{
+        cache::Cache,
         node::{
             self, CodeBlock, ImageNode, InlineNode, LinkMark, NodeContext, Paragraph, Span, Table,
             TableRow, TextMark,
@@ -26,10 +27,14 @@ use crate::{
     },
 };
 
-static MATH_SVG_CACHE: Lazy<Mutex<HashMap<String, SharedString>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
-static MERMAID_SVG_CACHE: Lazy<Mutex<HashMap<String, SharedString>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+/// The formulas and diagrams kept. One that streams in adds an entry for each
+/// unfinished version, so the oldest make room.
+const SVGS: usize = 128;
+
+static MATH_SVG_CACHE: Lazy<Mutex<Cache<String, SharedString>>> =
+    Lazy::new(|| Mutex::new(Cache::new(SVGS)));
+static MERMAID_SVG_CACHE: Lazy<Mutex<Cache<String, SharedString>>> =
+    Lazy::new(|| Mutex::new(Cache::new(SVGS)));
 
 /// Pixels per em of a rendered formula.
 #[cfg(not(target_family = "wasm"))]
@@ -73,7 +78,7 @@ fn normalize_svg(svg: &str) -> String {
 
 #[cfg(not(target_family = "wasm"))]
 fn render_math_svg(value: &str) -> Option<SharedString> {
-    if let Some(cached) = MATH_SVG_CACHE.lock().ok()?.get(value).cloned() {
+    if let Some(cached) = MATH_SVG_CACHE.lock().ok()?.get(value) {
         return Some(cached);
     }
 
@@ -109,7 +114,7 @@ fn render_math_svg(value: &str) -> Option<SharedString> {
 
 #[cfg(not(target_family = "wasm"))]
 fn render_mermaid_svg(value: &str) -> Option<SharedString> {
-    if let Some(cached) = MERMAID_SVG_CACHE.lock().ok()?.get(value).cloned() {
+    if let Some(cached) = MERMAID_SVG_CACHE.lock().ok()?.get(value) {
         return Some(cached);
     }
 
