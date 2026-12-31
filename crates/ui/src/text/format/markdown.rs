@@ -1,11 +1,8 @@
 use gpui::SharedString;
-use markdown::{
-    mdast::{self, Node},
-    Constructs, ParseOptions,
-};
 #[cfg(not(target_family = "wasm"))]
 use mermaid_rs_renderer::render as render_mermaid;
 use once_cell::sync::Lazy;
+use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag};
 #[cfg(not(target_family = "wasm"))]
 use ratex_layout::{layout, to_display_list, LayoutOptions};
 #[cfg(not(target_family = "wasm"))]
@@ -13,7 +10,7 @@ use ratex_svg::{render_to_svg, SvgOptions};
 #[cfg(not(target_family = "wasm"))]
 use ratex_types::{color::Color, math_style::MathStyle};
 use regex::Regex;
-use std::sync::Mutex;
+use std::{ops::Range, sync::Mutex};
 
 use crate::{
     highlighter::HighlightTheme,
@@ -129,25 +126,127 @@ fn render_mermaid_svg(value: &str) -> Option<SharedString> {
 
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
-    use super::{ast_to_node, normalize_katex_default_delimiters, parse_paragraph, render_math_svg};
+    use super::{normalize_katex_default_delimiters, parse, render_math_svg};
     use crate::text::{node::Node, node::NodeContext, node::Paragraph};
-    use markdown::{mdast, ParseOptions};
 
-    fn parse_inline(source: &str) -> Paragraph {
-        let ast = markdown::to_mdast(source, &ParseOptions::gfm()).expect("valid markdown");
-        let mdast::Node::Root(root) = ast else {
+    fn blocks(source: &str) -> Vec<Node> {
+        let mut cx = NodeContext::default();
+        let style = crate::text::TextViewStyle::default();
+        let theme = crate::highlighter::HighlightTheme::default_dark();
+        let node = parse(source, &style, &mut cx, &theme).expect("valid markdown");
+        let Node::Root { children } = node else {
             panic!("expected markdown root");
         };
-        let mdast::Node::Paragraph(source_paragraph) = &root.children[0] else {
+        children
+    }
+
+    fn parse_inline(source: &str) -> Paragraph {
+        let Some(Node::Paragraph(paragraph)) = blocks(source).into_iter().next() else {
             panic!("expected markdown paragraph");
         };
-
-        let mut paragraph = Paragraph::default();
-        let mut cx = NodeContext::default();
-        for child in &source_paragraph.children {
-            parse_paragraph(&mut paragraph, child, &mut cx);
-        }
         paragraph
+    }
+
+    fn links(source: &str) -> Vec<(String, String)> {
+        parse_inline(source)
+            .children
+            .iter()
+            .flat_map(|node| {
+                node.marks.iter().filter_map(|(_, mark)| {
+                    let link = mark.link.as_ref()?;
+                    Some((node.text.to_string(), link.url.to_string()))
+                })
+            })
+            .collect()
+    }
+
+    fn pair(text: &str, url: &str) -> (String, String) {
+        (text.into(), url.into())
+    }
+
+    #[test]
+    fn bare_urls_and_addresses_become_links() {
+        assert_eq!(
+            links("see https://a.dev/x_(y). Or www.b.dev, or me@c.dev!"),
+            vec![
+                pair("https://a.dev/x_(y)", "https://a.dev/x_(y)"),
+                pair("www.b.dev", "http://www.b.dev"),
+                pair("me@c.dev", "mailto:me@c.dev"),
+            ]
+        );
+        assert!(links("`https://a.dev`").is_empty());
+        assert_eq!(links("[https://a.dev](https://b.dev)").len(), 1);
+    }
+
+    #[test]
+    fn reference_links_are_resolved() {
+        assert_eq!(
+            links("[text][ref]\n\n[ref]: https://a.dev"),
+            vec![pair("text", "https://a.dev")]
+        );
+        assert!(matches!(
+            blocks("[text][ref]\n\n[ref]: https://a.dev").last(),
+            Some(Node::Definition { .. })
+        ));
+    }
+
+    #[test]
+    fn tight_task_lists_have_paragraphs_and_checkboxes() {
+        let blocks = blocks("- [x] done\n- [ ] open\n  - nested");
+        let [Node::List { children, .. }] = &blocks[..] else {
+            panic!("expected one list");
+        };
+        let [Node::ListItem {
+            checked: Some(true),
+            spread: false,
+            children: first,
+        }, Node::ListItem {
+            checked: Some(false),
+            children: second,
+            ..
+        }] = &children[..]
+        else {
+            panic!("expected two task items: {children:?}");
+        };
+        assert!(matches!(&first[..], [Node::Paragraph(_)]));
+        assert!(matches!(
+            &second[..],
+            [Node::Paragraph(_), Node::List { .. }]
+        ));
+    }
+
+    #[test]
+    fn tables_keep_their_header_and_alignment() {
+        let blocks = blocks("| a | b |\n|:-:|--:|\n| 1 | 2 |");
+        let [Node::Table(table)] = &blocks[..] else {
+            panic!("expected a table");
+        };
+        assert_eq!(table.children.len(), 2);
+        assert_eq!(table.column_aligns.len(), 2);
+        assert_eq!(table.children[1].children.len(), 2);
+    }
+
+    #[test]
+    fn display_math_on_its_own_lines_is_a_block() {
+        let blocks = blocks("before\n$$\nx^2\n$$\nafter");
+        let [Node::Paragraph(before), Node::Paragraph(math), Node::Paragraph(after)] = &blocks[..]
+        else {
+            panic!("expected three blocks: {blocks:?}");
+        };
+        assert_eq!(before.text_len(), "before".len());
+        assert!(math.children[0]
+            .image
+            .as_ref()
+            .is_some_and(|image| image.math_display_mode));
+        assert_eq!(after.text_len(), "after".len());
+    }
+
+    #[test]
+    fn callouts_are_recognized() {
+        assert!(matches!(
+            &blocks("> [!NOTE]\n> text")[..],
+            [Node::Callout { .. }]
+        ));
     }
 
     #[test]
@@ -216,16 +315,7 @@ mod tests {
 
     #[test]
     fn ordered_list_start_number_is_preserved() {
-        let ast = markdown::to_mdast("5. first\n6. second", &ParseOptions::gfm())
-            .expect("valid markdown");
-        let mut cx = NodeContext::default();
-        let style = crate::text::TextViewStyle::default();
-        let theme = crate::highlighter::HighlightTheme::default_dark();
-        let node = ast_to_node(ast, &style, &mut cx, &theme);
-
-        let Node::Root { children } = node else {
-            panic!("expected markdown root");
-        };
+        let children = blocks("5. first\n6. second");
         let Node::List { start, .. } = &children[0] else {
             panic!("expected ordered list");
         };
@@ -371,102 +461,387 @@ pub(crate) fn parse(
     highlight_theme: &HighlightTheme,
 ) -> Result<node::Node, SharedString> {
     let normalized = normalize_katex_default_delimiters(raw);
-    let parse_options = ParseOptions {
-        constructs: Constructs {
-            math_flow: true,
-            math_text: true,
-            ..Constructs::gfm()
-        },
-        ..ParseOptions::gfm()
-    };
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_MATH;
+    let parser = Parser::new_ext(&normalized, options);
 
-    markdown::to_mdast(&normalized, &parse_options)
-        .map(|n| ast_to_node(n, style, cx, highlight_theme))
-        .map_err(|e| e.to_string().into())
+    let mut definitions: Vec<_> = parser
+        .reference_definitions()
+        .iter()
+        .map(|(label, def)| {
+            let link = LinkMark {
+                url: def.dest.to_string().into(),
+                identifier: Some(label.to_lowercase().into()),
+                title: def.title.as_ref().map(|title| title.to_string().into()),
+            };
+            (def.span.start, link)
+        })
+        .collect();
+    definitions.sort_by_key(|(start, _)| *start);
+
+    let mut stack = vec![Md::new(Kind::Root, 0..normalized.len())];
+    for (event, range) in parser.into_offset_iter() {
+        let kind = match event {
+            Event::Start(tag) => {
+                stack.push(Md::new(Kind::Tag(tag), range));
+                continue;
+            }
+            Event::End(_) => {
+                if let Some(done) = stack.pop() {
+                    push(&mut stack, done);
+                }
+                continue;
+            }
+            Event::Text(text) => Kind::Text(text.into_string()),
+            Event::SoftBreak => Kind::Text("\n".into()),
+            Event::HardBreak => Kind::HardBreak,
+            Event::Code(code) => Kind::Code(code.into_string()),
+            Event::InlineMath(math) => Kind::InlineMath(math.into_string()),
+            Event::DisplayMath(math) => Kind::DisplayMath(math.trim().to_string()),
+            Event::Html(html) | Event::InlineHtml(html) => Kind::Html(html.into_string()),
+            Event::FootnoteReference(label) => Kind::Footnote(label.to_lowercase()),
+            Event::TaskListMarker(checked) => Kind::Task(checked),
+            Event::Rule => Kind::Rule,
+        };
+        push(&mut stack, Md::new(kind, range));
+    }
+    let Some(mut root) = stack.pop() else {
+        return Err("unbalanced markdown events".into());
+    };
+    linkify(&mut root);
+
+    let mut definitions = definitions.into_iter().peekable();
+    let mut children = Vec::new();
+    let mut blocks = Vec::new();
+    for child in group_blocks(root.children) {
+        while let Some((_, link)) = definitions.next_if(|(start, _)| *start < child.range.start) {
+            blocks.push(Err(link));
+        }
+        blocks.push(Ok(child));
+    }
+    blocks.extend(definitions.map(|(_, link)| Err(link)));
+    for block in blocks {
+        match block {
+            Ok(md) => {
+                let node = to_node(md, &normalized, style, cx, highlight_theme);
+                children.push(node);
+            }
+            Err(link) => children.push(definition(link, cx)),
+        }
+    }
+
+    Ok(node::Node::Root { children })
 }
 
-fn parse_table_row(table: &mut Table, node: &mdast::TableRow, cx: &mut NodeContext) {
-    let mut row = TableRow::default();
-    node.children.iter().for_each(|c| {
-        match c {
-            Node::TableCell(cell) => {
-                parse_table_cell(&mut row, cell, cx);
-            }
-            _ => {}
-        };
+fn definition(link: LinkMark, cx: &mut NodeContext) -> node::Node {
+    let identifier = link.identifier.clone().unwrap_or_default();
+    cx.add_ref(identifier.clone(), link.clone());
+    node::Node::Definition {
+        identifier,
+        url: link.url,
+        title: link.title,
+    }
+}
+
+/// A parsed element and what it contains. `pulldown-cmark` gives a flat list
+/// of events, so this is the tree built from them.
+struct Md<'a> {
+    kind: Kind<'a>,
+    range: Range<usize>,
+    children: Vec<Md<'a>>,
+}
+
+enum Kind<'a> {
+    Root,
+    Tag(Tag<'a>),
+    Text(String),
+    Code(String),
+    InlineMath(String),
+    DisplayMath(String),
+    Html(String),
+    Footnote(String),
+    Task(bool),
+    HardBreak,
+    Rule,
+}
+
+impl<'a> Md<'a> {
+    fn new(kind: Kind<'a>, range: Range<usize>) -> Self {
+        Self {
+            kind,
+            range,
+            children: Vec::new(),
+        }
+    }
+
+    fn is_inline(&self) -> bool {
+        match &self.kind {
+            Kind::Tag(tag) => matches!(
+                tag,
+                Tag::Emphasis
+                    | Tag::Strong
+                    | Tag::Strikethrough
+                    | Tag::Link { .. }
+                    | Tag::Image { .. }
+            ),
+            Kind::Root | Kind::Rule => false,
+            _ => true,
+        }
+    }
+
+    /// The text of this element and what it contains, without formatting.
+    fn plain_text(&self) -> String {
+        match &self.kind {
+            Kind::Text(text)
+            | Kind::Code(text)
+            | Kind::InlineMath(text)
+            | Kind::DisplayMath(text)
+            | Kind::Html(text) => text.clone(),
+            Kind::HardBreak => "\n".into(),
+            _ => self.children.iter().map(Md::plain_text).collect(),
+        }
+    }
+}
+
+/// Add `node` to the innermost open element. Text comes in pieces (around
+/// brackets and line ends, say), which are joined here.
+fn push<'a>(stack: &mut [Md<'a>], node: Md<'a>) {
+    let Some(parent) = stack.last_mut() else {
+        return;
+    };
+    if let Kind::Text(text) = &node.kind {
+        if let Some(Md {
+            kind: Kind::Text(last),
+            range,
+            ..
+        }) = parent.children.last_mut()
+        {
+            last.push_str(text);
+            range.end = node.range.end;
+            return;
+        }
+    }
+    parent.children.push(node);
+}
+
+/// Make links of the bare URLs and e-mail addresses in the text, as GitHub
+/// does. `pulldown-cmark` leaves them as text.
+fn linkify(node: &mut Md) {
+    static AUTOLINK_RE: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(
+            r"(?:https?://|www\.)[^\s<]+|[A-Za-z0-9._+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+",
+        )
+        .expect("valid autolink regex")
     });
+
+    if matches!(
+        node.kind,
+        Kind::Tag(Tag::Link { .. } | Tag::Image { .. } | Tag::CodeBlock(_) | Tag::HtmlBlock)
+    ) {
+        return;
+    }
+
+    let mut children = Vec::with_capacity(node.children.len());
+    for mut child in std::mem::take(&mut node.children) {
+        let Kind::Text(text) = &child.kind else {
+            linkify(&mut child);
+            children.push(child);
+            continue;
+        };
+
+        let range = child.range.clone();
+        let mut done = 0;
+        for found in AUTOLINK_RE.find_iter(text) {
+            let before = text[..found.start()].chars().next_back();
+            if before.is_some_and(|c| !c.is_whitespace() && !"*_~(".contains(c)) {
+                continue;
+            }
+            let link = trim_link(found.as_str());
+            let url = if link.starts_with("http://") || link.starts_with("https://") {
+                link.to_string()
+            } else if link.starts_with("www.") {
+                format!("http://{link}")
+            } else {
+                format!("mailto:{link}")
+            };
+
+            if found.start() > done {
+                let plain = text[done..found.start()].to_string();
+                children.push(Md::new(Kind::Text(plain), range.clone()));
+            }
+            let tag = Tag::Link {
+                link_type: LinkType::Autolink,
+                dest_url: url.into(),
+                title: "".into(),
+                id: "".into(),
+            };
+            let mut node = Md::new(Kind::Tag(tag), range.clone());
+            node.children
+                .push(Md::new(Kind::Text(link.to_string()), range.clone()));
+            children.push(node);
+            done = found.start() + link.len();
+        }
+
+        if done == 0 {
+            children.push(child);
+        } else if done < text.len() {
+            children.push(Md::new(Kind::Text(text[done..].to_string()), range));
+        }
+    }
+    node.children = children;
+}
+
+/// Punctuation at the end of a bare URL belongs to the sentence, and so does a
+/// closing parenthesis that has no opening one in the URL.
+fn trim_link(mut link: &str) -> &str {
+    loop {
+        let unopened = link.ends_with(')') && link.matches('(').count() < link.matches(')').count();
+        if unopened || link.ends_with(|c| "?!.,:;*_~'\"".contains(c)) {
+            link = &link[..link.len() - 1];
+        } else {
+            return link;
+        }
+    }
+}
+
+/// Put runs of inline elements (the content of a tight list item) into
+/// paragraphs, and give a formula on lines of its own a block of its own.
+fn group_blocks(children: Vec<Md>) -> Vec<Md> {
+    fn flush<'a>(run: &mut Vec<Md<'a>>, blocks: &mut Vec<Md<'a>>) {
+        // The line ends next to a block formula are not part of the text.
+        if let Some(Md {
+            kind: Kind::Text(text),
+            ..
+        }) = run.first_mut()
+        {
+            *text = text.trim_start_matches('\n').to_string();
+        }
+        if let Some(Md {
+            kind: Kind::Text(text),
+            ..
+        }) = run.last_mut()
+        {
+            text.truncate(text.trim_end_matches('\n').len());
+        }
+        run.retain(|md| !matches!(&md.kind, Kind::Text(text) if text.is_empty()));
+
+        let (Some(first), Some(last)) = (run.first(), run.last()) else {
+            return;
+        };
+        let range = first.range.start..last.range.end;
+        let mut paragraph = Md::new(Kind::Tag(Tag::Paragraph), range);
+        paragraph.children = std::mem::take(run);
+        blocks.push(paragraph);
+    }
+
+    /// Split the paragraph's children at the formulas that fill a line.
+    fn add_inline<'a>(children: Vec<Md<'a>>, run: &mut Vec<Md<'a>>, blocks: &mut Vec<Md<'a>>) {
+        let mut children = children.into_iter().peekable();
+        while let Some(child) = children.next() {
+            let own_line = matches!(child.kind, Kind::DisplayMath(_))
+                && run
+                    .last()
+                    .is_none_or(|md| matches!(&md.kind, Kind::Text(t) if t.ends_with('\n')))
+                && children
+                    .peek()
+                    .is_none_or(|md| matches!(&md.kind, Kind::Text(t) if t.starts_with('\n')));
+            if own_line {
+                flush(run, blocks);
+                blocks.push(child);
+            } else {
+                run.push(child);
+            }
+        }
+    }
+
+    let mut blocks = Vec::new();
+    let mut run = Vec::new();
+    for child in children {
+        if matches!(child.kind, Kind::Tag(Tag::Paragraph)) {
+            flush(&mut run, &mut blocks);
+            add_inline(child.children, &mut run, &mut blocks);
+            flush(&mut run, &mut blocks);
+        } else if child.is_inline() {
+            run.push(child);
+        } else {
+            flush(&mut run, &mut blocks);
+            blocks.push(child);
+        }
+    }
+    flush(&mut run, &mut blocks);
+    blocks
+}
+
+fn parse_table_row(children: &[Md], table: &mut Table, cx: &mut NodeContext) {
+    let mut row = TableRow::default();
+    for cell in children {
+        let mut paragraph = Paragraph::default();
+        for child in &cell.children {
+            parse_paragraph(&mut paragraph, child, cx);
+        }
+        row.children.push(node::TableCell {
+            children: paragraph,
+            ..Default::default()
+        });
+    }
     table.children.push(row);
 }
 
-fn parse_table_cell(row: &mut node::TableRow, node: &mdast::TableCell, cx: &mut NodeContext) {
-    let mut paragraph = Paragraph::default();
-    node.children.iter().for_each(|c| {
-        parse_paragraph(&mut paragraph, c, cx);
+fn parse_paragraph(paragraph: &mut Paragraph, node: &Md, cx: &mut NodeContext) -> String {
+    paragraph.set_span(Span {
+        start: node.range.start,
+        end: node.range.end,
     });
-    let table_cell = node::TableCell {
-        children: paragraph,
-        ..Default::default()
-    };
-    row.children.push(table_cell);
-}
-
-fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeContext) -> String {
-    let span = node.position().map(|pos| Span {
-        start: pos.start.offset,
-        end: pos.end.offset,
-    });
-    if let Some(span) = span {
-        paragraph.set_span(span);
-    }
 
     let mut text = String::new();
 
-    match node {
-        Node::Paragraph(val) => {
-            val.children.iter().for_each(|c| {
-                text.push_str(&parse_paragraph(paragraph, c, cx));
-            });
+    match &node.kind {
+        Kind::Tag(Tag::Paragraph) => {
+            for child in &node.children {
+                text.push_str(&parse_paragraph(paragraph, child, cx));
+            }
         }
-        Node::Text(val) => {
-            text = val.value.clone();
-            paragraph.push_str(&val.value)
+        Kind::Text(value) => {
+            text = value.clone();
+            paragraph.push_str(value)
         }
-        Node::Emphasis(val) => {
-            text = parse_children_with_mark(
-                paragraph,
-                &val.children,
-                TextMark::default().italic(),
-                cx,
-            );
+        Kind::HardBreak => {
+            text = "\n".to_owned();
+            paragraph.push_str(&text)
         }
-        Node::Strong(val) => {
-            text =
-                parse_children_with_mark(paragraph, &val.children, TextMark::default().bold(), cx);
+        Kind::Tag(Tag::Emphasis) => {
+            let mark = TextMark::default().italic();
+            text = parse_children_with_mark(paragraph, &node.children, mark, cx);
         }
-        Node::Delete(val) => {
-            text = parse_children_with_mark(
-                paragraph,
-                &val.children,
-                TextMark::default().strikethrough(),
-                cx,
-            );
+        Kind::Tag(Tag::Strong) => {
+            let mark = TextMark::default().bold();
+            text = parse_children_with_mark(paragraph, &node.children, mark, cx);
         }
-        Node::InlineCode(val) => {
-            text = val.value.clone();
+        Kind::Tag(Tag::Strikethrough) => {
+            let mark = TextMark::default().strikethrough();
+            text = parse_children_with_mark(paragraph, &node.children, mark, cx);
+        }
+        Kind::Code(value) => {
+            text = value.clone();
             paragraph.push(
                 InlineNode::new(&text).marks(vec![(0..text.len(), TextMark::default().code())]),
             );
         }
-        Node::Link(val) => {
+        Kind::Tag(Tag::Link {
+            dest_url, title, ..
+        }) => {
             let link_mark = Some(LinkMark {
-                url: val.url.clone().into(),
-                title: val.title.clone().map(|s| s.into()),
+                url: dest_url.to_string().into(),
+                title: (!title.is_empty()).then(|| title.to_string().into()),
                 ..Default::default()
             });
 
             let mut child_paragraph = Paragraph::default();
-            for child in val.children.iter() {
-                text.push_str(&parse_paragraph(&mut child_paragraph, &child, cx));
+            for child in &node.children {
+                text.push_str(&parse_paragraph(&mut child_paragraph, child, cx));
             }
 
             // FIXME: GPUI InteractiveText does not support inline images yet.
@@ -487,24 +862,26 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeC
 
             paragraph.merge(child_paragraph);
         }
-        Node::Image(raw) => {
-            text = raw.alt.clone();
+        Kind::Tag(Tag::Image {
+            dest_url, title, ..
+        }) => {
+            text = node.plain_text();
             paragraph.push_image(ImageNode {
-                url: raw.url.clone().into(),
-                title: raw.title.clone().map(|t| t.into()),
-                alt: Some(raw.alt.clone().into()),
+                url: dest_url.to_string().into(),
+                title: (!title.is_empty()).then(|| title.to_string().into()),
+                alt: Some(text.clone().into()),
                 ..Default::default()
             });
         }
-        Node::InlineMath(raw) => {
-            text = raw.value.clone();
+        Kind::InlineMath(value) | Kind::DisplayMath(value) => {
+            text = value.clone();
             #[cfg(not(target_family = "wasm"))]
-            if let Some(svg) = render_math_svg(&raw.value) {
+            if let Some(svg) = render_math_svg(value) {
                 paragraph.push_image(ImageNode {
-                    url: raw.value.clone().into(),
-                    alt: Some(raw.value.clone().into()),
-                    title: Some(raw.value.clone().into()),
-                    math_tex: Some(raw.value.clone().into()),
+                    url: value.clone().into(),
+                    alt: Some(value.clone().into()),
+                    title: Some(value.clone().into()),
+                    math_tex: Some(value.clone().into()),
                     math_svg: Some(svg),
                     math_display_mode: false,
                     ..Default::default()
@@ -515,12 +892,7 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeC
                 InlineNode::new(&text).marks(vec![(0..text.len(), TextMark::default().code())]),
             );
         }
-        Node::MdxTextExpression(raw) => {
-            text = raw.value.clone();
-            paragraph
-                .push(InlineNode::new(&text).marks(vec![(0..text.len(), TextMark::default())]));
-        }
-        Node::Html(val) => match super::html::parse(&val.value, cx) {
+        Kind::Html(value) => match super::html::parse(value, cx) {
             Ok(el) => match el {
                 node::Node::Break { .. } => {
                     text = "\n".to_owned();
@@ -538,7 +910,7 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeC
                     if cfg!(debug_assertions) {
                         tracing::warn!("unsupported inline html tag: {:#?}", other);
                     }
-                    text = val.value.clone();
+                    text = value.clone();
                     paragraph.push_str(&text);
                 }
             },
@@ -547,12 +919,12 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeC
                     tracing::warn!("failed parsing html: {:#?}", err);
                 }
 
-                text = val.value.clone();
+                text = value.clone();
                 paragraph.push_str(&text);
             }
         },
-        Node::FootnoteReference(foot) => {
-            let prefix = format!("[{}]", foot.identifier);
+        Kind::Footnote(label) => {
+            let prefix = format!("[{}]", label);
             text = prefix.clone();
             paragraph.push(InlineNode::new(&prefix).marks(vec![(
                 0..prefix.len(),
@@ -562,32 +934,9 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeC
                 },
             )]));
         }
-        Node::LinkReference(link) => {
-            let mut child_paragraph = Paragraph::default();
-            for child in link.children.iter() {
-                text.push_str(&parse_paragraph(&mut child_paragraph, child, cx));
-            }
-
-            let link_mark = LinkMark {
-                url: "".into(),
-                title: link.label.clone().map(Into::into),
-                identifier: Some(link.identifier.clone().into()),
-            };
-
-            for child in child_paragraph.children.iter_mut() {
-                child.marks.push((
-                    0..child.text.len(),
-                    TextMark {
-                        link: Some(link_mark.clone()),
-                        ..Default::default()
-                    },
-                ));
-            }
-            paragraph.merge(child_paragraph);
-        }
         _ => {
             if cfg!(debug_assertions) {
-                tracing::warn!("unsupported inline node: {:#?}", node);
+                tracing::warn!("unsupported inline node at {:?}", node.range);
             }
         }
     }
@@ -599,7 +948,7 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &mdast::Node, cx: &mut NodeC
 /// nested marks (`***bold italic***`) and inline objects such as code and links.
 fn parse_children_with_mark(
     paragraph: &mut Paragraph,
-    children: &[mdast::Node],
+    children: &[Md],
     mark: TextMark,
     cx: &mut NodeContext,
 ) -> String {
@@ -638,13 +987,12 @@ fn parse_children_with_mark(
 /// Detect whether a blockquote's first paragraph is a GitHub callout (e.g.
 /// `> [!WARNING]`). Returns the callout kind and any text on that first line
 /// that follows the `]` (usually empty).
-fn callout_of(children: &[Node]) -> Option<(crate::text::node::CalloutKind, String)> {
+fn callout_of(children: &[Md]) -> Option<(crate::text::node::CalloutKind, String)> {
     let first = children.first()?;
-    let mdast::Node::Paragraph(paragraph) = first else {
+    if !matches!(first.kind, Kind::Tag(Tag::Paragraph)) {
         return None;
-    };
-    let text = paragraph_plain_text(paragraph);
-    callout_kind_and_remainder(&text)
+    }
+    callout_kind_and_remainder(&first.plain_text())
 }
 
 fn callout_kind_and_remainder(text: &str) -> Option<(crate::text::node::CalloutKind, String)> {
@@ -669,256 +1017,189 @@ fn callout_kind_and_remainder(text: &str) -> Option<(crate::text::node::CalloutK
     None
 }
 
-/// Concatenate the plain text of a paragraph's inline children (enough to
-/// detect a leading callout token).
-fn paragraph_plain_text(paragraph: &mdast::Paragraph) -> String {
-    paragraph
-        .children
-        .iter()
-        .map(paragraph_plain_text_of_node)
-        .collect()
-}
-
-fn paragraph_plain_text_of_node(node: &mdast::Node) -> String {
-    match node {
-        mdast::Node::Text(t) => t.value.clone(),
-        mdast::Node::InlineCode(c) => c.value.clone(),
-        mdast::Node::InlineMath(math) => math.value.clone(),
-        mdast::Node::Break(_) => "\n".to_string(),
-        mdast::Node::Image(image) => image.alt.clone(),
-        mdast::Node::Strong(value) => value
-            .children
-            .iter()
-            .map(paragraph_plain_text_of_node)
-            .collect(),
-        mdast::Node::Emphasis(value) => value
-            .children
-            .iter()
-            .map(paragraph_plain_text_of_node)
-            .collect(),
-        mdast::Node::Delete(value) => value
-            .children
-            .iter()
-            .map(paragraph_plain_text_of_node)
-            .collect(),
-        mdast::Node::Link(value) => value
-            .children
-            .iter()
-            .map(paragraph_plain_text_of_node)
-            .collect(),
-        mdast::Node::LinkReference(value) => value
-            .children
-            .iter()
-            .map(paragraph_plain_text_of_node)
-            .collect(),
-        mdast::Node::Html(value) => value.value.clone(),
-        _ => String::new(),
-    }
-}
-
-fn ast_to_node(
-    value: mdast::Node,
+fn to_node(
+    md: Md,
+    source: &str,
     style: &TextViewStyle,
     cx: &mut NodeContext,
     highlight_theme: &HighlightTheme,
 ) -> node::Node {
-    match value {
-        Node::Root(val) => {
-            let children = val
-                .children
-                .into_iter()
-                .map(|c| ast_to_node(c, style, cx, highlight_theme))
-                .collect();
-            node::Node::Root { children }
-        }
-        Node::Paragraph(val) => {
-            let mut paragraph = Paragraph::default();
-            val.children.iter().for_each(|c| {
-                parse_paragraph(&mut paragraph, c, cx);
-            });
+    let range = md.range.clone();
+    let mut blocks = |children: Vec<Md>, cx: &mut NodeContext| -> Vec<node::Node> {
+        group_blocks(children)
+            .into_iter()
+            .map(|c| to_node(c, source, style, cx, highlight_theme))
+            .collect()
+    };
+    let code_block = |code: String, lang: Option<SharedString>| {
+        node::Node::CodeBlock(CodeBlock::new(code.into(), lang, style, highlight_theme))
+    };
 
+    match md.kind {
+        Kind::Tag(Tag::Paragraph) => {
+            let mut paragraph = Paragraph::default();
+            for child in &md.children {
+                parse_paragraph(&mut paragraph, child, cx);
+            }
             node::Node::Paragraph(paragraph)
         }
-        Node::Blockquote(val) => {
+        Kind::Tag(Tag::BlockQuote(_)) => {
+            let mut children = group_blocks(md.children);
             // GitHub-flavored callout/alerts like `> [!NOTE]`.
-            if let Some((kind, remainder)) = callout_of(&val.children) {
-                let mut children: Vec<node::Node> = Vec::new();
+            if let Some((kind, remainder)) = callout_of(&children) {
+                children.remove(0);
+                let mut nodes: Vec<node::Node> = Vec::new();
                 if !remainder.is_empty() {
-                    children.push(node::Node::Paragraph(node::Paragraph::new(remainder)));
+                    nodes.push(node::Node::Paragraph(node::Paragraph::new(remainder)));
                 }
-                children.extend(
-                    val.children
+                nodes.extend(
+                    blocks(children, cx)
                         .into_iter()
-                        .skip(1)
-                        .map(|c| ast_to_node(c, style, cx, highlight_theme))
                         .filter(|n| !matches!(n, node::Node::Unknown)),
                 );
-                node::Node::Callout { kind, children }
+                node::Node::Callout {
+                    kind,
+                    children: nodes,
+                }
             } else {
-                let children = val
-                    .children
-                    .into_iter()
-                    .map(|c| ast_to_node(c, style, cx, highlight_theme))
-                    .collect();
-                node::Node::Blockquote { children }
+                node::Node::Blockquote {
+                    children: blocks(children, cx),
+                }
             }
         }
-        Node::List(list) => {
-            let children = list
+        Kind::Tag(Tag::List(start)) => node::Node::List {
+            ordered: start.is_some(),
+            start: start.unwrap_or(1) as usize,
+            children: md
                 .children
                 .into_iter()
-                .map(|c| ast_to_node(c, style, cx, highlight_theme))
-                .collect();
-            node::Node::List {
-                ordered: list.ordered,
-                start: list.start.unwrap_or(1) as usize,
-                children,
+                .map(|c| to_node(c, source, style, cx, highlight_theme))
+                .collect(),
+        },
+        Kind::Tag(Tag::Item) => {
+            let mut children = md.children;
+            let mut checked = None;
+            // A task's marker is the first element of the item, or of the
+            // item's first paragraph when the list has blank lines.
+            let marker_in = match children.first() {
+                Some(Md {
+                    kind: Kind::Tag(Tag::Paragraph),
+                    ..
+                }) => children.first_mut().map(|p| &mut p.children),
+                _ => Some(&mut children),
+            };
+            if let Some(list) = marker_in {
+                if let Some(Md {
+                    kind: Kind::Task(value),
+                    ..
+                }) = list.first()
+                {
+                    checked = Some(*value);
+                    list.remove(0);
+                }
             }
-        }
-        Node::ListItem(val) => {
-            let children = val
-                .children
-                .into_iter()
-                .map(|c| ast_to_node(c, style, cx, highlight_theme))
-                .collect();
+            let children = group_blocks(children);
+            // Spread out if a blank line separates two parts of the item.
+            let spread = children.windows(2).any(|pair| {
+                source[pair[0].range.start..pair[1].range.start]
+                    .split('\n')
+                    .rev()
+                    .nth(1)
+                    .is_some_and(|line| line.trim_matches([' ', '\t', '\r', '>']).is_empty())
+            });
             node::Node::ListItem {
-                children,
-                spread: val.spread,
-                checked: val.checked,
+                children: blocks(children, cx),
+                spread,
+                checked,
             }
         }
-        Node::Break(_) => node::Node::Break { html: false },
-        Node::Code(raw) => {
-            let lang = raw.lang.clone();
-            let is_mermaid = lang
-                .as_deref()
-                .map(|lang| lang.eq_ignore_ascii_case("mermaid"))
-                .unwrap_or(false);
+        Kind::Tag(Tag::CodeBlock(kind)) => {
+            let mut code: String = md.children.iter().map(Md::plain_text).collect();
+            if code.ends_with('\n') {
+                code.pop();
+            }
+            let lang: Option<SharedString> = match kind {
+                CodeBlockKind::Fenced(info) => info
+                    .split_whitespace()
+                    .next()
+                    .map(|lang| lang.to_string().into()),
+                CodeBlockKind::Indented => None,
+            };
 
-            if is_mermaid {
-                #[cfg(not(target_family = "wasm"))]
-                if let Some(svg) = render_mermaid_svg(&raw.value) {
+            #[cfg(not(target_family = "wasm"))]
+            if lang
+                .as_ref()
+                .is_some_and(|lang| lang.eq_ignore_ascii_case("mermaid"))
+            {
+                if let Some(svg) = render_mermaid_svg(&code) {
                     let mut paragraph = Paragraph::default();
                     paragraph.push_image(ImageNode {
-                        url: raw.value.clone().into(),
-                        alt: Some(raw.value.clone().into()),
-                        title: Some(raw.value.clone().into()),
-                        mermaid_code: Some(raw.value.clone().into()),
+                        url: code.clone().into(),
+                        alt: Some(code.clone().into()),
+                        title: Some(code.clone().into()),
+                        mermaid_code: Some(code.into()),
                         mermaid_svg: Some(svg),
                         ..Default::default()
                     });
                     return node::Node::Paragraph(paragraph);
                 }
-                node::Node::CodeBlock(CodeBlock::new(
-                    raw.value.into(),
-                    lang.map(|s| s.into()),
-                    style,
-                    highlight_theme,
-                ))
-            } else {
-                node::Node::CodeBlock(CodeBlock::new(
-                    raw.value.into(),
-                    lang.map(|s| s.into()),
-                    style,
-                    highlight_theme,
-                ))
             }
+            code_block(code, lang)
         }
-        Node::Heading(val) => {
+        Kind::Tag(Tag::Heading { level, .. }) => {
             let mut paragraph = Paragraph::default();
-            val.children.iter().for_each(|c| {
-                parse_paragraph(&mut paragraph, c, cx);
-            });
-
+            for child in &md.children {
+                parse_paragraph(&mut paragraph, child, cx);
+            }
             node::Node::Heading {
-                level: val.depth,
+                level: level as u8,
                 children: paragraph,
             }
         }
-        Node::Math(val) => {
+        Kind::DisplayMath(value) => {
             #[cfg(not(target_family = "wasm"))]
-            if let Some(svg) = render_math_svg(&val.value) {
+            if let Some(svg) = render_math_svg(&value) {
                 let mut paragraph = Paragraph::default();
                 paragraph.push_image(ImageNode {
-                    url: val.value.clone().into(),
-                    alt: Some(val.value.clone().into()),
-                    title: Some(val.value.clone().into()),
-                    math_tex: Some(val.value.clone().into()),
+                    url: value.clone().into(),
+                    alt: Some(value.clone().into()),
+                    title: Some(value.clone().into()),
+                    math_tex: Some(value.clone().into()),
                     math_svg: Some(svg),
                     math_display_mode: true,
                     ..Default::default()
                 });
                 return node::Node::Paragraph(paragraph);
             }
-            node::Node::CodeBlock(CodeBlock::new(
-                val.value.into(),
-                None,
-                style,
-                highlight_theme,
-            ))
+            code_block(value, None)
         }
-        Node::Html(val) => match super::html::parse(&val.value, cx) {
-            Ok(el) => el,
-            Err(err) => {
-                if cfg!(debug_assertions) {
-                    tracing::warn!("error parsing html: {:#?}", err);
-                }
+        Kind::Tag(Tag::HtmlBlock) => {
+            let html: String = md.children.iter().map(Md::plain_text).collect();
+            let html = html.trim_end_matches('\n');
+            match super::html::parse(html, cx) {
+                Ok(el) => el,
+                Err(err) => {
+                    if cfg!(debug_assertions) {
+                        tracing::warn!("error parsing html: {:#?}", err);
+                    }
 
-                node::Node::Paragraph(Paragraph::new(val.value))
+                    node::Node::Paragraph(Paragraph::new(html.to_string()))
+                }
             }
-        },
-        Node::MdxFlowExpression(val) => node::Node::CodeBlock(CodeBlock::new(
-            val.value.into(),
-            Some("mdx".into()),
-            style,
-            highlight_theme,
-        )),
-        Node::Yaml(val) => node::Node::CodeBlock(CodeBlock::new(
-            val.value.into(),
-            Some("yml".into()),
-            style,
-            highlight_theme,
-        )),
-        Node::Toml(val) => node::Node::CodeBlock(CodeBlock::new(
-            val.value.into(),
-            Some("toml".into()),
-            style,
-            highlight_theme,
-        )),
-        Node::MdxJsxTextElement(val) => {
-            let mut paragraph = Paragraph::default();
-            val.children.iter().for_each(|c| {
-                parse_paragraph(&mut paragraph, c, cx);
-            });
-            node::Node::Paragraph(paragraph)
         }
-        Node::MdxJsxFlowElement(val) => {
-            let mut paragraph = Paragraph::default();
-            val.children.iter().for_each(|c| {
-                parse_paragraph(&mut paragraph, c, cx);
-            });
-            node::Node::Paragraph(paragraph)
-        }
-        Node::ThematicBreak(_) => node::Node::Divider,
-        Node::Table(val) => {
+        Kind::Rule => node::Node::Divider,
+        Kind::Tag(Tag::Table(aligns)) => {
             let mut table = Table::default();
-            table.column_aligns = val
-                .align
-                .clone()
-                .into_iter()
-                .map(|align| align.into())
-                .collect();
-            val.children.iter().for_each(|c| {
-                if let Node::TableRow(row) = c {
-                    parse_table_row(&mut table, row, cx);
-                }
-            });
-
+            table.column_aligns = aligns.into_iter().map(Into::into).collect();
+            // The head holds the header's cells, and each row after it one row.
+            for row in &md.children {
+                parse_table_row(&row.children, &mut table, cx);
+            }
             node::Node::Table(table)
         }
-        Node::FootnoteDefinition(def) => {
+        Kind::Tag(Tag::FootnoteDefinition(label)) => {
             let mut paragraph = Paragraph::default();
-            let prefix = format!("[{}]: ", def.identifier);
+            let prefix = format!("[{}]: ", label.to_lowercase());
             paragraph.push(InlineNode::new(&prefix).marks(vec![(
                 0..prefix.len(),
                 TextMark {
@@ -927,30 +1208,14 @@ fn ast_to_node(
                 },
             )]));
 
-            def.children.iter().for_each(|c| {
-                parse_paragraph(&mut paragraph, c, cx);
-            });
-            node::Node::Paragraph(paragraph)
-        }
-        Node::Definition(def) => {
-            cx.add_ref(
-                def.identifier.clone().into(),
-                LinkMark {
-                    url: def.url.clone().into(),
-                    identifier: Some(def.identifier.clone().into()),
-                    title: def.title.clone().map(Into::into),
-                },
-            );
-
-            node::Node::Definition {
-                identifier: def.identifier.clone().into(),
-                url: def.url.clone().into(),
-                title: def.title.clone().map(|s| s.into()),
+            for child in &md.children {
+                parse_paragraph(&mut paragraph, child, cx);
             }
+            node::Node::Paragraph(paragraph)
         }
         _ => {
             if cfg!(debug_assertions) {
-                tracing::warn!("unsupported node: {:#?}", value);
+                tracing::warn!("unsupported node at {:?}", range);
             }
             node::Node::Unknown
         }
