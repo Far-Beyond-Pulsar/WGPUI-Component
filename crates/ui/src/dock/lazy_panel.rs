@@ -178,6 +178,12 @@ impl LazyPanel {
         Arc::new(entity)
     }
 
+    /// The panel this tab wraps, whose view is the editor's own. `None` while
+    /// the tab sleeps or wakes.
+    pub fn inner(&self) -> Option<&Arc<dyn PanelView>> {
+        self.inner.as_ref()
+    }
+
     /// Build the real panel now. Called from a frame callback, never from render.
     fn wake_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.inner.is_some() {
