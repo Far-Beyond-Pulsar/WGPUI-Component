@@ -105,7 +105,6 @@ pub mod popover;
 pub mod progress;
 pub mod radio;
 
-pub mod rating;
 
 pub mod replication; // Multi-user editing and state replication
 
