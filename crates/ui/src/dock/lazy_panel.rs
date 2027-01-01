@@ -445,6 +445,17 @@ impl Panel for LazyPanel {
         }
     }
 
+    fn confirm_close(
+        &mut self,
+        close: super::CloseTab,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        self.inner
+            .as_ref()
+            .is_some_and(|inner| inner.confirm_close(close, window, cx))
+    }
+
     fn set_zoomed(&mut self, zoomed: bool, window: &mut Window, cx: &mut App) {
         if let Some(inner) = &self.inner {
             inner.set_zoomed(zoomed, window, cx);

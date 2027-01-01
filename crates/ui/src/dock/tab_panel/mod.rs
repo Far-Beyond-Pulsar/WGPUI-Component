@@ -555,15 +555,31 @@ impl TabPanel {
         self.close_panels(panels_to_remove, window, cx);
     }
 
-    /// Close `panels` because the user asked to: when some have unsaved
-    /// changes, ask first, naming them, and close none until the answer is
-    /// yes. [`Self::remove_panel`] is the unasked removal, for code.
+    /// Close `panels` because the user asked to. A panel with unsaved changes
+    /// may ask for itself ([`Panel::confirm_close`]). For the others that have
+    /// some, ask first, naming them, and close none of the rest until the
+    /// answer is yes. [`Self::remove_panel`] is the unasked removal, for code.
     pub fn close_panels(
         &mut self,
         panels: Vec<Arc<dyn PanelView>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mut panels = panels;
+        panels.retain(|panel| {
+            if !panel.tab_unsaved(cx) {
+                return true;
+            }
+            let group = cx.weak_entity();
+            let closing = panel.clone();
+            let close: super::CloseTab = Box::new(move |window, cx| {
+                // The group is gone when its last tab went another way.
+                let _ = group.update(cx, |group, cx| {
+                    group.remove_closed(vec![closing], window, cx)
+                });
+            });
+            !panel.confirm_close(close, window, cx)
+        });
         let unsaved: Vec<SharedString> = panels
             .iter()
             .filter(|panel| panel.tab_unsaved(cx))

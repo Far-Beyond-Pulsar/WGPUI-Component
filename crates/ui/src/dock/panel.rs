@@ -64,6 +64,9 @@ impl PanelControl {
     }
 }
 
+/// Removes the tab whose panel is asking about its close.
+pub type CloseTab = Box<dyn FnOnce(&mut Window, &mut App)>;
+
 /// The Panel trait used to define the panel.
 #[allow(unused_variables)]
 pub trait Panel: EventEmitter<PanelEvent> + Render + Focusable {
@@ -151,6 +154,14 @@ pub trait Panel: EventEmitter<PanelEvent> + Render + Focusable {
     /// outlive this (the dock's cached items can still hold it), so end here
     /// whatever must not.
     fn on_removed(&mut self, window: &mut Window, cx: &mut App) {}
+
+    /// The user asked to close this tab while [`Self::tab_unsaved`]. Return
+    /// `true` to ask them yourself (to offer saving, for one) and call `close`
+    /// if the tab is to go. With `false`, the default, the dock asks whether to
+    /// discard the changes.
+    fn confirm_close(&mut self, close: CloseTab, window: &mut Window, cx: &mut App) -> bool {
+        false
+    }
 
     /// Set zoomed state of the panel.
     ///
@@ -246,6 +257,9 @@ pub trait PanelView: 'static + Send + Sync {
     fn visible(&self, cx: &App) -> bool;
     fn set_active(&self, active: bool, window: &mut Window, cx: &mut App);
     fn on_removed(&self, window: &mut Window, cx: &mut App) {}
+    fn confirm_close(&self, close: CloseTab, window: &mut Window, cx: &mut App) -> bool {
+        false
+    }
     fn set_zoomed(&self, zoomed: bool, window: &mut Window, cx: &mut App);
     fn popup_menu(&self, menu: PopupMenu, window: &Window, cx: &App) -> PopupMenu;
     fn toolbar_buttons(&self, window: &mut Window, cx: &mut App) -> Option<Vec<Button>>;
@@ -329,6 +343,10 @@ impl<T: Panel> PanelView for Entity<T> {
 
     fn on_removed(&self, window: &mut Window, cx: &mut App) {
         self.update(cx, |this, cx| this.on_removed(window, cx))
+    }
+
+    fn confirm_close(&self, close: CloseTab, window: &mut Window, cx: &mut App) -> bool {
+        self.update(cx, |this, cx| this.confirm_close(close, window, cx))
     }
 
     fn set_zoomed(&self, zoomed: bool, window: &mut Window, cx: &mut App) {
