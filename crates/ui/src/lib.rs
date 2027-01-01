@@ -140,7 +140,6 @@ pub mod empty;
 
 #[cfg(feature = "upstream-components")] pub mod hover_card;
 
-#[cfg(feature = "upstream-components")] pub mod marker;
 
 #[cfg(feature = "chat-components")] pub mod message;
 
