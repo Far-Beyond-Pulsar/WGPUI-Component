@@ -95,11 +95,19 @@ fn panel_label(panel: &dyn PanelView, cx: &App) -> SharedString {
 /// The names of the panels in `dock` with unsaved changes: what closing its
 /// window would lose.
 pub fn unsaved_panel_names(dock: &DockArea, cx: &App) -> Vec<SharedString> {
+    unsaved_panels(dock, cx)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// The panels in `dock` with unsaved changes, each with what to call it.
+pub fn unsaved_panels(dock: &DockArea, cx: &App) -> Vec<(SharedString, Arc<dyn PanelView>)> {
     dock.tab_panels(cx)
         .into_iter()
         .flat_map(|(_, tabs)| tabs.read(cx).all_panels())
         .filter(|panel| panel.tab_unsaved(cx))
-        .map(|panel| panel_label(panel.as_ref(), cx))
+        .map(|panel| (panel_label(panel.as_ref(), cx), panel.clone()))
         .collect()
 }
 

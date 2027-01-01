@@ -10,7 +10,7 @@ use ratex_svg::{render_to_svg, SvgOptions};
 #[cfg(not(target_family = "wasm"))]
 use ratex_types::{color::Color, math_style::MathStyle};
 use regex::Regex;
-use std::{ops::Range, sync::Mutex};
+use std::{borrow::Cow, ops::Range, sync::Mutex};
 
 use crate::{
     highlighter::HighlightTheme,
@@ -331,6 +331,219 @@ mod tests {
         assert!(!svg.contains("pt\""));
     }
 
+    /// The text of each block that is a paragraph.
+    fn texts(blocks: &[Node]) -> Vec<String> {
+        blocks
+            .iter()
+            .filter_map(|block| match block {
+                Node::Paragraph(p) => Some(p.children.iter().map(|c| c.text.as_ref()).collect()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The formula of a block that is one.
+    fn formula(block: &Node) -> &str {
+        let Node::Paragraph(paragraph) = block else {
+            panic!("expected a formula: {block:?}");
+        };
+        let image = paragraph.children[0].image.as_ref().expect("an image");
+        assert!(image.math_svg.is_some());
+        image.math_tex.as_deref().expect("the formula's source")
+    }
+
+    #[test]
+    fn a_math_block_holds_any_line() {
+        let found = blocks("$$\na\n\n=\nb\n$$\n\nafter");
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(formula(&found[0]), "a\n\n=\nb");
+
+        let found = blocks("\\[\nx = 1\n\\]");
+        assert_eq!(formula(&found[0]), "\nx = 1\n");
+    }
+
+    #[test]
+    fn an_unfinished_math_block_is_a_formula() {
+        assert_eq!(formula(&blocks("$$\nx^2")[0]), "x^2");
+
+        // It ends with the quote or the list item that holds it.
+        let found = blocks("> $$\n> q\nafter");
+        assert_eq!(texts(&found), ["after"]);
+        let found = blocks("- $$\n  open\nout");
+        assert_eq!(texts(&found), ["out"]);
+    }
+
+    #[test]
+    fn dollars_in_code_and_prose_are_text() {
+        for source in ["```\n$$\n```", "~~~\n$$\n~~~", "    $$\n    x"] {
+            assert!(
+                matches!(&blocks(source)[..], [Node::CodeBlock(_)]),
+                "{source:?}"
+            );
+        }
+        assert_eq!(parse_inline("Costs $5 and $10").children.len(), 1);
+    }
+
+    #[test]
+    fn a_formula_in_a_line_stays_in_its_paragraph() {
+        assert_eq!(blocks("text\n$$x$$\nmore").len(), 1);
+    }
+
+    #[test]
+    fn a_code_span_keeps_its_line_ends() {
+        for (source, code) in [
+            ("a `one\ntwo` b", "one\ntwo"),
+            ("> c `three\n> four` d", "three\nfour"),
+            ("- e `five\n  six\n  seven` f", "five\nsix\nseven"),
+        ] {
+            let mut found = blocks(source);
+            while let Some(
+                Node::List { children, .. }
+                | Node::ListItem { children, .. }
+                | Node::Blockquote { children },
+            ) = found.pop()
+            {
+                found = children;
+                if matches!(found.last(), Some(Node::Paragraph(_))) {
+                    break;
+                }
+            }
+            let text = match found.pop() {
+                Some(Node::Paragraph(paragraph)) => paragraph,
+                _ => parse_inline(source),
+            };
+            assert_eq!(text.children[1].text.as_ref(), code, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn hard_breaks_are_kept() {
+        assert_eq!(texts(&blocks("a  \nb\\\nc")), ["a\nb\nc"]);
+    }
+
+    #[test]
+    fn links_are_found_where_github_finds_them() {
+        assert_eq!(links("<a@b.dev>"), [pair("a@b.dev", "mailto:a@b.dev")]);
+        assert_eq!(
+            links("\"https://a.dev\" x.https://b.dev HTTP://c.dev"),
+            [
+                pair("https://a.dev", "https://a.dev"),
+                pair("https://b.dev", "https://b.dev"),
+                pair("HTTP://c.dev", "HTTP://c.dev"),
+            ]
+        );
+        assert!(links("ahttps://a.dev x.www.b.dev /c@d.dev").is_empty());
+    }
+
+    #[test]
+    fn a_short_table_row_is_not_padded() {
+        let found = blocks("| a | b | c |\n|---|---|---|\n| | x | |\n|| y\n| z |");
+        let [Node::Table(table)] = &found[..] else {
+            panic!("expected a table: {found:?}");
+        };
+        let cells: Vec<_> = table.children.iter().map(|r| r.children.len()).collect();
+        assert_eq!(cells, [3, 3, 2, 1]);
+    }
+
+    #[test]
+    fn a_task_box_needs_text_after_it() {
+        for source in ["- [ ]", "- [x]\n  - nested"] {
+            let found = blocks(source);
+            let [Node::List { children, .. }] = &found[..] else {
+                panic!("expected a list");
+            };
+            let [Node::ListItem {
+                checked: None,
+                children,
+                ..
+            }] = &children[..]
+            else {
+                panic!("expected an item without a box: {children:?}");
+            };
+            assert_eq!(texts(children), [&source[2..5]]);
+        }
+    }
+
+    #[test]
+    fn footnotes_show_their_labels() {
+        assert_eq!(
+            texts(&blocks("a[^One]\n\n[^One]: first\n\n    second")),
+            ["a[one]", "[one]: firstsecond"]
+        );
+    }
+
+    #[test]
+    fn nested_and_loose_lists_keep_their_shape() {
+        let found = blocks("- a\n  1. b\n\n- c\n\n  d");
+        let [Node::List {
+            ordered: false,
+            children,
+            ..
+        }] = &found[..]
+        else {
+            panic!("expected one list: {found:?}");
+        };
+        let [Node::ListItem {
+            children: first, ..
+        }, Node::ListItem {
+            children: second,
+            spread: true,
+            ..
+        }] = &children[..]
+        else {
+            panic!("expected two items: {children:?}");
+        };
+        assert!(matches!(
+            &first[..],
+            [Node::Paragraph(_), Node::List { ordered: true, .. }]
+        ));
+        assert_eq!(texts(second), ["c", "d"]);
+    }
+
+    #[test]
+    fn code_blocks_are_fenced_or_indented() {
+        for source in ["```rust title\nx\n```", "~~~\nx\n~~~", "    x"] {
+            assert!(
+                matches!(&blocks(source)[..], [Node::CodeBlock(_)]),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn inline_html_is_read() {
+        let paragraph = parse_inline("a <b>b</b><br>c");
+        let text: String = paragraph.children.iter().map(|c| c.text.as_ref()).collect();
+        assert!(text.contains('\n') && !text.contains("<br>"), "{text:?}");
+    }
+
+    #[test]
+    fn images_and_reference_images_are_shown() {
+        for source in ["![alt](i.png \"T\")", "![alt][i]\n\n[i]: i.png \"T\""] {
+            let paragraph = parse_inline(source);
+            let image = paragraph.children[0].image.as_ref().expect("an image");
+            assert_eq!(image.url.to_string(), "i.png");
+            assert_eq!(image.alt.as_deref(), Some("alt"));
+            assert_eq!(image.title.as_deref(), Some("T"));
+        }
+    }
+
+    #[test]
+    fn a_mermaid_fence_is_a_diagram() {
+        let paragraph = parse_inline("```mermaid\ngraph TD\n  A-->B\n```");
+        let image = paragraph.children[0].image.as_ref().expect("a diagram");
+        assert!(image.mermaid_svg.is_some());
+    }
+
+    #[test]
+    fn every_unfinished_answer_parses() {
+        let answer = "# T\n\n1. [x] `a\nb` [l](https://a.dev) é\n\n\\[\ny\n\\]\n\n\
+                      | a |\n|---|\n| 1 |\n\n> [!NOTE]\n> n[^1]\n\n```rust\nlet a;\n```";
+        for (end, _) in answer.char_indices() {
+            blocks(&answer[..end]);
+        }
+    }
+
     #[test]
     fn invalid_math_is_not_rendered() {
         assert!(render_math_svg(r"\frac{a}{").is_none());
@@ -453,6 +666,113 @@ fn normalize_katex_default_delimiters(raw: &str) -> String {
     out
 }
 
+/// The info string of the fences that `fence_math` writes. Nothing typed has it.
+const MATH_FENCE: &str = "\u{1}math";
+
+/// Write each `$$` block as a code fence. `pulldown-cmark` reads `$$` only
+/// inside a paragraph, so a blank line or a line such as `=` in a formula would
+/// break it apart, and one that is still streaming would not be a formula. As a
+/// fence it holds any line and, unclosed, runs to the end of its container.
+fn fence_math(source: &str) -> Cow<'_, str> {
+    if !source.contains("$$") {
+        return source.into();
+    }
+
+    const TILDES: &str = "~~~~~~~~~~~~";
+    static CONTAINER_RE: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)*")
+            .expect("valid container regex")
+    });
+
+    let mut out = String::with_capacity(source.len());
+    // The open code fence, and the open formula: its `$` count, quote depth and column.
+    let mut code: Option<(char, usize)> = None;
+    let mut math: Option<(usize, usize, usize)> = None;
+    // The column that the text of the innermost list item starts at.
+    let mut item_column = 0;
+
+    for line in source.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        let prefix = &body[..CONTAINER_RE.find(body).map_or(0, |found| found.end())];
+        let rest = &body[prefix.len()..];
+        let quotes = prefix.matches('>').count();
+        let column = prefix.len();
+        let marker = rest.chars().next().unwrap_or(' ');
+        let run = rest.len() - rest.trim_start_matches(marker).len();
+
+        if let Some((dollars, depth, start)) = math {
+            if quotes >= depth && (rest.is_empty() || column >= start) {
+                if marker == '$' && run >= dollars && rest[run..].trim().is_empty() {
+                    math = None;
+                    out.push_str(prefix);
+                    out.push_str(TILDES);
+                    out.push_str(&line[body.len()..]);
+                } else {
+                    out.push_str(line);
+                }
+                continue;
+            }
+            // Its quote or list item ended, and the fence ends with it.
+            math = None;
+        }
+
+        if let Some((fence, length)) = code {
+            if marker == fence && run >= length && rest[run..].trim().is_empty() {
+                code = None;
+            }
+        } else if !rest.is_empty() {
+            let indent = prefix.rsplit('>').next().unwrap_or(prefix);
+            if indent.contains(|c: char| !c.is_whitespace()) {
+                item_column = column;
+            } else if column < item_column {
+                item_column = 0;
+            }
+            // Four spaces past the container make indented code.
+            if column.saturating_sub(item_column) <= 3 {
+                if (marker == '`' || marker == '~') && run >= 3 {
+                    code = Some((marker, run));
+                } else if marker == '$' && run >= 2 && !rest[run..].contains('$') {
+                    math = Some((run, quotes, column));
+                    out.push_str(prefix);
+                    out.push_str(TILDES);
+                    out.push_str(MATH_FENCE);
+                    out.push_str(&line[body.len()..]);
+                    continue;
+                }
+            }
+        }
+        out.push_str(line);
+    }
+
+    out.into()
+}
+
+/// The text of a code span with its line ends, which `pulldown-cmark` turns
+/// into spaces. `span` is the source of the span.
+fn keep_line_ends(span: &str, code: &str) -> String {
+    let mut code = code.to_string();
+    let mut from = 0;
+    let mut lines = span.trim_matches('`').split('\n').peekable();
+    while let Some(line) = lines.next() {
+        if lines.peek().is_none() {
+            break;
+        }
+        // Without what a quote or a list item puts at the start of a line.
+        let line = line
+            .trim_end_matches('\r')
+            .trim_start_matches([' ', '\t', '>']);
+        let Some(found) = code[from..].find(line) else {
+            break;
+        };
+        from += found + line.len();
+        if !line.is_empty() && code[from..].starts_with(' ') {
+            code.replace_range(from..from + 1, "\n");
+            from += 1;
+        }
+    }
+    code
+}
+
 /// Parse Markdown into a tree of nodes.
 pub(crate) fn parse(
     raw: &str,
@@ -461,6 +781,7 @@ pub(crate) fn parse(
     highlight_theme: &HighlightTheme,
 ) -> Result<node::Node, SharedString> {
     let normalized = normalize_katex_default_delimiters(raw);
+    let normalized = fence_math(&normalized);
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_FOOTNOTES
         | Options::ENABLE_STRIKETHROUGH
@@ -498,7 +819,7 @@ pub(crate) fn parse(
             Event::Text(text) => Kind::Text(text.into_string()),
             Event::SoftBreak => Kind::Text("\n".into()),
             Event::HardBreak => Kind::HardBreak,
-            Event::Code(code) => Kind::Code(code.into_string()),
+            Event::Code(code) => Kind::Code(keep_line_ends(&normalized[range.clone()], &code)),
             Event::InlineMath(math) => Kind::InlineMath(math.into_string()),
             Event::DisplayMath(math) => Kind::DisplayMath(math.trim().to_string()),
             Event::Html(html) | Event::InlineHtml(html) => Kind::Html(html.into_string()),
@@ -632,7 +953,7 @@ fn push<'a>(stack: &mut [Md<'a>], node: Md<'a>) {
 fn linkify(node: &mut Md) {
     static AUTOLINK_RE: Lazy<Regex> = Lazy::new(|| {
         Regex::new(
-            r"(?:https?://|www\.)[^\s<]+|[A-Za-z0-9._+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+",
+            r"(?i:https?://|www\.)[^\s<]+|[A-Za-z0-9._+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+",
         )
         .expect("valid autolink regex")
     });
@@ -655,14 +976,27 @@ fn linkify(node: &mut Md) {
         let range = child.range.clone();
         let mut done = 0;
         for found in AUTOLINK_RE.find_iter(text) {
+            let link = trim_link(found.as_str());
+            let lower = link.to_ascii_lowercase();
+            let web = lower.starts_with("http://") || lower.starts_with("https://");
+            let www = lower.starts_with("www.");
+            // What may come before each kind of link, as in GitHub's rules.
             let before = text[..found.start()].chars().next_back();
-            if before.is_some_and(|c| !c.is_whitespace() && !"*_~(".contains(c)) {
+            let joined = before.is_some_and(|c| {
+                if web {
+                    c.is_ascii_alphabetic()
+                } else if www {
+                    !c.is_whitespace() && !"*_~([]".contains(c)
+                } else {
+                    c == '/'
+                }
+            });
+            if joined {
                 continue;
             }
-            let link = trim_link(found.as_str());
-            let url = if link.starts_with("http://") || link.starts_with("https://") {
+            let url = if web {
                 link.to_string()
-            } else if link.starts_with("www.") {
+            } else if www {
                 format!("http://{link}")
             } else {
                 format!("mailto:{link}")
@@ -708,26 +1042,9 @@ fn trim_link(mut link: &str) -> &str {
 }
 
 /// Put runs of inline elements (the content of a tight list item) into
-/// paragraphs, and give a formula on lines of its own a block of its own.
+/// paragraphs.
 fn group_blocks(children: Vec<Md>) -> Vec<Md> {
     fn flush<'a>(run: &mut Vec<Md<'a>>, blocks: &mut Vec<Md<'a>>) {
-        // The line ends next to a block formula are not part of the text.
-        if let Some(Md {
-            kind: Kind::Text(text),
-            ..
-        }) = run.first_mut()
-        {
-            *text = text.trim_start_matches('\n').to_string();
-        }
-        if let Some(Md {
-            kind: Kind::Text(text),
-            ..
-        }) = run.last_mut()
-        {
-            text.truncate(text.trim_end_matches('\n').len());
-        }
-        run.retain(|md| !matches!(&md.kind, Kind::Text(text) if text.is_empty()));
-
         let (Some(first), Some(last)) = (run.first(), run.last()) else {
             return;
         };
@@ -737,34 +1054,10 @@ fn group_blocks(children: Vec<Md>) -> Vec<Md> {
         blocks.push(paragraph);
     }
 
-    /// Split the paragraph's children at the formulas that fill a line.
-    fn add_inline<'a>(children: Vec<Md<'a>>, run: &mut Vec<Md<'a>>, blocks: &mut Vec<Md<'a>>) {
-        let mut children = children.into_iter().peekable();
-        while let Some(child) = children.next() {
-            let own_line = matches!(child.kind, Kind::DisplayMath(_))
-                && run
-                    .last()
-                    .is_none_or(|md| matches!(&md.kind, Kind::Text(t) if t.ends_with('\n')))
-                && children
-                    .peek()
-                    .is_none_or(|md| matches!(&md.kind, Kind::Text(t) if t.starts_with('\n')));
-            if own_line {
-                flush(run, blocks);
-                blocks.push(child);
-            } else {
-                run.push(child);
-            }
-        }
-    }
-
     let mut blocks = Vec::new();
     let mut run = Vec::new();
     for child in children {
-        if matches!(child.kind, Kind::Tag(Tag::Paragraph)) {
-            flush(&mut run, &mut blocks);
-            add_inline(child.children, &mut run, &mut blocks);
-            flush(&mut run, &mut blocks);
-        } else if child.is_inline() {
+        if child.is_inline() {
             run.push(child);
         } else {
             flush(&mut run, &mut blocks);
@@ -831,10 +1124,18 @@ fn parse_paragraph(paragraph: &mut Paragraph, node: &Md, cx: &mut NodeContext) -
             );
         }
         Kind::Tag(Tag::Link {
-            dest_url, title, ..
+            link_type,
+            dest_url,
+            title,
+            ..
         }) => {
+            // `<a@b.dev>` comes without its scheme.
+            let url = match link_type {
+                LinkType::Email => format!("mailto:{dest_url}"),
+                _ => dest_url.to_string(),
+            };
             let link_mark = Some(LinkMark {
-                url: dest_url.to_string().into(),
+                url: url.into(),
                 title: (!title.is_empty()).then(|| title.to_string().into()),
                 ..Default::default()
             });
@@ -1091,11 +1392,18 @@ fn to_node(
             if let Some(list) = marker_in {
                 if let Some(Md {
                     kind: Kind::Task(value),
+                    range,
                     ..
                 }) = list.first()
                 {
-                    checked = Some(*value);
-                    list.remove(0);
+                    // A box with no text after it is only its brackets.
+                    if list.get(1).is_some_and(Md::is_inline) {
+                        checked = Some(*value);
+                        list.remove(0);
+                    } else {
+                        let brackets = source[range.clone()].to_string();
+                        list[0] = Md::new(Kind::Text(brackets), range.clone());
+                    }
                 }
             }
             let children = group_blocks(children);
@@ -1117,6 +1425,23 @@ fn to_node(
             let mut code: String = md.children.iter().map(Md::plain_text).collect();
             if code.ends_with('\n') {
                 code.pop();
+            }
+            if matches!(&kind, CodeBlockKind::Fenced(info) if info.as_ref() == MATH_FENCE) {
+                #[cfg(not(target_family = "wasm"))]
+                if let Some(svg) = render_math_svg(&code) {
+                    let mut paragraph = Paragraph::default();
+                    paragraph.push_image(ImageNode {
+                        url: code.clone().into(),
+                        alt: Some(code.clone().into()),
+                        title: Some(code.clone().into()),
+                        math_tex: Some(code.into()),
+                        math_svg: Some(svg),
+                        math_display_mode: true,
+                        ..Default::default()
+                    });
+                    return node::Node::Paragraph(paragraph);
+                }
+                return code_block(code, None);
             }
             let lang: Option<SharedString> = match kind {
                 CodeBlockKind::Fenced(info) => info
@@ -1156,23 +1481,6 @@ fn to_node(
                 children: paragraph,
             }
         }
-        Kind::DisplayMath(value) => {
-            #[cfg(not(target_family = "wasm"))]
-            if let Some(svg) = render_math_svg(&value) {
-                let mut paragraph = Paragraph::default();
-                paragraph.push_image(ImageNode {
-                    url: value.clone().into(),
-                    alt: Some(value.clone().into()),
-                    title: Some(value.clone().into()),
-                    math_tex: Some(value.clone().into()),
-                    math_svg: Some(svg),
-                    math_display_mode: true,
-                    ..Default::default()
-                });
-                return node::Node::Paragraph(paragraph);
-            }
-            code_block(value, None)
-        }
         Kind::Tag(Tag::HtmlBlock) => {
             let html: String = md.children.iter().map(Md::plain_text).collect();
             let html = html.trim_end_matches('\n');
@@ -1193,7 +1501,15 @@ fn to_node(
             table.column_aligns = aligns.into_iter().map(Into::into).collect();
             // The head holds the header's cells, and each row after it one row.
             for row in &md.children {
-                parse_table_row(&row.children, &mut table, cx);
+                // A short row is padded with cells at its end, which are left out.
+                let cells = row.children.len()
+                    - row
+                        .children
+                        .iter()
+                        .rev()
+                        .take_while(|c| c.range.is_empty() && c.range.start == row.range.end)
+                        .count();
+                parse_table_row(&row.children[..cells], &mut table, cx);
             }
             node::Node::Table(table)
         }

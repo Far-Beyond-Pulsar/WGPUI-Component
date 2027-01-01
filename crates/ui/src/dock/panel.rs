@@ -3,7 +3,8 @@ use std::{collections::HashMap, sync::Arc};
 use crate::{button::Button, popup_menu::PopupMenu};
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, ElementArenaScope, Entity, EntityId, EventEmitter,
-    FocusHandle, Focusable, Global, Hsla, IntoElement, Render, SharedString, WeakEntity, Window,
+    FocusHandle, Focusable, Global, Hsla, IntoElement, Render, SharedString, Task, WeakEntity,
+    Window,
 };
 
 use rust_i18n::t;
@@ -66,6 +67,10 @@ impl PanelControl {
 
 /// Removes the tab whose panel is asking about its close.
 pub type CloseTab = Box<dyn FnOnce(&mut Window, &mut App)>;
+
+/// How a save asked for by [`Panel::save_tab`] ended: `Ok` once what was
+/// unsaved is written, else why it is not.
+pub type SaveTab = Task<Result<(), String>>;
 
 /// The Panel trait used to define the panel.
 #[allow(unused_variables)]
@@ -161,6 +166,20 @@ pub trait Panel: EventEmitter<PanelEvent> + Render + Focusable {
     /// discard the changes.
     fn confirm_close(&mut self, close: CloseTab, window: &mut Window, cx: &mut App) -> bool {
         false
+    }
+
+    /// Whether [`Self::save_tab`] can write this tab's unsaved changes. With
+    /// `false`, the default, a caller that would lose them (quitting, closing
+    /// the window) can only offer to discard them.
+    fn can_save_tab(&self, cx: &App) -> bool {
+        false
+    }
+
+    /// Save this tab's unsaved changes, for a caller that waits to hear how it
+    /// went before it closes anything. A save that needs an answer from the
+    /// person (the file changed on disk) ends in an error and asks in the tab.
+    fn save_tab(&mut self, window: &mut Window, cx: &mut App) -> SaveTab {
+        Task::ready(Err("this tab cannot be saved from here".into()))
     }
 
     /// Set zoomed state of the panel.
@@ -260,6 +279,12 @@ pub trait PanelView: 'static + Send + Sync {
     fn confirm_close(&self, close: CloseTab, window: &mut Window, cx: &mut App) -> bool {
         false
     }
+    fn can_save_tab(&self, cx: &App) -> bool {
+        false
+    }
+    fn save_tab(&self, window: &mut Window, cx: &mut App) -> SaveTab {
+        Task::ready(Err("this tab cannot be saved from here".into()))
+    }
     fn set_zoomed(&self, zoomed: bool, window: &mut Window, cx: &mut App);
     fn popup_menu(&self, menu: PopupMenu, window: &Window, cx: &App) -> PopupMenu;
     fn toolbar_buttons(&self, window: &mut Window, cx: &mut App) -> Option<Vec<Button>>;
@@ -347,6 +372,14 @@ impl<T: Panel> PanelView for Entity<T> {
 
     fn confirm_close(&self, close: CloseTab, window: &mut Window, cx: &mut App) -> bool {
         self.update(cx, |this, cx| this.confirm_close(close, window, cx))
+    }
+
+    fn can_save_tab(&self, cx: &App) -> bool {
+        self.read(cx).can_save_tab(cx)
+    }
+
+    fn save_tab(&self, window: &mut Window, cx: &mut App) -> SaveTab {
+        self.update(cx, |this, cx| this.save_tab(window, cx))
     }
 
     fn set_zoomed(&self, zoomed: bool, window: &mut Window, cx: &mut App) {
