@@ -134,7 +134,6 @@ pub mod empty;
 
 
 
-#[cfg(feature = "upstream-components")] pub mod collapsible;
 
 
 
