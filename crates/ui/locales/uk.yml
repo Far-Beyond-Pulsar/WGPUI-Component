@@ -162,9 +162,6 @@ ColorPicker.Palette: "Палітра: %{name}"
 # Hierarchical List View
 HierarchicalListView.Objects: "%{count} об'єктів"
 
-# Replication
-Replication.LockedBy: "Заблоковано %{user}"
-Replication.Plus: "+%{count}"
 
 # Window Titles (shared with ui_common)
 Window.Title.FileManager: "Файловий менеджер"

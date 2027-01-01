@@ -162,9 +162,6 @@ ColorPicker.Palette: "팔레트: %{name}"
 # Hierarchical List View
 HierarchicalListView.Objects: "%{count}개 오브젝트"
 
-# Replication
-Replication.LockedBy: "%{user}님이 잠금"
-Replication.Plus: "+%{count}"
 
 # Window Titles (shared with ui_common)
 Window.Title.FileManager: "파일 관리자"

@@ -3,7 +3,7 @@
 // Engine core types (used by UI components)
 pub mod assets;
 
-// Diagnostic, graph, and replication types — always available, no engine deps.
+// Diagnostic and graph types — always available, no engine deps.
 pub mod diagnostics;
 pub mod settings;
 pub mod themes;
@@ -106,7 +106,6 @@ pub mod progress;
 pub mod radio;
 
 
-pub mod replication; // Multi-user editing and state replication
 
 #[cfg(feature = "collab")]
 pub mod collab; // Multi-user editing: bind inputs to replicated state
@@ -228,8 +227,6 @@ pub fn init(cx: &mut App) {
     // Ordering-sensitive: these must run before auto-registered components.
     theme::init(cx);
     global_state::init(cx);
-    #[cfg(feature = "pulsar-engine")]
-    replication::init(cx);
     #[cfg(all(
         any(feature = "inspector", debug_assertions),
         not(target_family = "wasm")
