@@ -262,6 +262,10 @@ impl TextElement {
                 }
             }
 
+            if last_layout.center_offset.is_some() {
+                scroll_offset.x = px(0.);
+            }
+
             // cursor bounds
             let cursor_height = line_height;
             let cursor_scroll_x = if native_editor_scroll {
@@ -280,6 +284,11 @@ impl TextElement {
 
         if let Some(deferred_scroll_offset) = state.deferred_scroll_offset {
             scroll_offset = deferred_scroll_offset;
+        }
+
+        // Centered text fits, so it never scrolls sideways.
+        if last_layout.center_offset.is_some() {
+            scroll_offset.x = px(0.);
         }
 
         // Native scrolling is the transform applied by the parent scroll
@@ -1175,6 +1184,20 @@ impl Element for TextElement {
                 .max(bounds.size.height),
         );
 
+        let center_offset = (state.center_text && state.mode.is_single_line())
+            .then(|| {
+                let text_width = lines
+                    .first()
+                    .map(|line| line.size(line_height).width)
+                    .unwrap_or_default();
+                // Room for the caret after the last character.
+                let free = bounds.size.width - text_width - CURSOR_WIDTH;
+                (free >= px(0.)).then(|| free.half())
+            })
+            .flatten();
+        // The text, caret and selections are all placed from `bounds`.
+        bounds.origin.x += center_offset.unwrap_or_default();
+
         let mut last_layout = LastLayout {
             visible_range,
             visible_top,
@@ -1182,6 +1205,7 @@ impl Element for TextElement {
             line_height,
             wrap_width,
             line_number_width,
+            center_offset,
             lines: Rc::new(lines),
             cursor_bounds: None,
         };
