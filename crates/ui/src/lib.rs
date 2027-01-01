@@ -134,7 +134,6 @@ pub mod empty;
 // applications can opt into each component independently.
 #[cfg(feature = "chat-components")] pub mod bubble;
 
-#[cfg(feature = "upstream-components")] pub mod attachment;
 
 
 #[cfg(feature = "upstream-components")] pub mod collapsible;
