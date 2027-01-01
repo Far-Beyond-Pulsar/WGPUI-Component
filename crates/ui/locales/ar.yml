@@ -14,6 +14,8 @@ Dock.Zoom In: "تكبير"
 Dock.Zoom Out: "تصغير"
 Dock.Collapse: "طي"
 Dock.Expand: "توسيع"
+Dock.Panel Failed: "تعذر رسم هذه اللوحة."
+Dock.Panel Retry: "حاول مرة أخرى"
 
 # Calendar
 Calendar.week.0: "أحد"

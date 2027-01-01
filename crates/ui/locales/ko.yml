@@ -14,6 +14,8 @@ Dock.Zoom In: "확대"
 Dock.Zoom Out: "축소"
 Dock.Collapse: "접기"
 Dock.Expand: "펼치기"
+Dock.Panel Failed: "이 패널을 그릴 수 없습니다."
+Dock.Panel Retry: "다시 시도"
 
 # Calendar
 Calendar.week.0: "일"

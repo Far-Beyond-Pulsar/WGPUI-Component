@@ -14,6 +14,8 @@ Dock.Zoom In: "拡大"
 Dock.Zoom Out: "縮小"
 Dock.Collapse: "折りたたむ"
 Dock.Expand: "展開"
+Dock.Panel Failed: "このパネルを描画できませんでした。"
+Dock.Panel Retry: "再試行"
 
 # カレンダー
 Calendar.week.0: "日"

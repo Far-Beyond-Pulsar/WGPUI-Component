@@ -14,6 +14,8 @@ Dock.Zoom In: "Acercar"
 Dock.Zoom Out: "Alejar"
 Dock.Collapse: "Colapsar"
 Dock.Expand: "Expandir"
+Dock.Panel Failed: "No se pudo dibujar este panel."
+Dock.Panel Retry: "Reintentar"
 
 # Calendar
 Calendar.week.0: "Do"
