@@ -147,7 +147,6 @@ pub mod empty;
 
 #[cfg(feature = "upstream-components")] pub mod pagination;
 
-#[cfg(feature = "upstream-components")] pub mod shimmer;
 
 #[cfg(feature = "upstream-components")] pub mod stepper;
 
