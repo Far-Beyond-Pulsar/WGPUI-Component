@@ -456,6 +456,20 @@ impl Panel for LazyPanel {
             .is_some_and(|inner| inner.confirm_close(close, window, cx))
     }
 
+    fn can_save_tab(&self, cx: &App) -> bool {
+        self.inner
+            .as_ref()
+            .is_some_and(|inner| inner.can_save_tab(cx))
+    }
+
+    fn save_tab(&mut self, window: &mut Window, cx: &mut App) -> super::SaveTab {
+        match &self.inner {
+            Some(inner) => inner.save_tab(window, cx),
+            // A sleeping tab has nothing unsaved.
+            None => gpui::Task::ready(Ok(())),
+        }
+    }
+
     fn set_zoomed(&mut self, zoomed: bool, window: &mut Window, cx: &mut App) {
         if let Some(inner) = &self.inner {
             inner.set_zoomed(zoomed, window, cx);
