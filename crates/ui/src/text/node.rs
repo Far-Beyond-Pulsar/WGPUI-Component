@@ -13,8 +13,8 @@ use gpui::{
     MouseButton, ObjectFit, ParentElement, RenderImage, SharedString, SharedUri,
     StatefulInteractiveElement, Styled, StyledImage as _, Window,
 };
-use markdown::mdast;
 use once_cell::sync::Lazy;
+use pulldown_cmark::Alignment;
 use regex;
 #[cfg(not(target_family = "wasm"))]
 use resvg::{tiny_skia, usvg};
@@ -269,13 +269,13 @@ pub(crate) enum ColumnumnAlign {
     Right,
 }
 
-impl From<mdast::AlignKind> for ColumnumnAlign {
-    fn from(value: mdast::AlignKind) -> Self {
+impl From<Alignment> for ColumnumnAlign {
+    fn from(value: Alignment) -> Self {
         match value {
-            mdast::AlignKind::None => ColumnumnAlign::Left,
-            mdast::AlignKind::Left => ColumnumnAlign::Left,
-            mdast::AlignKind::Center => ColumnumnAlign::Center,
-            mdast::AlignKind::Right => ColumnumnAlign::Right,
+            Alignment::None => ColumnumnAlign::Left,
+            Alignment::Left => ColumnumnAlign::Left,
+            Alignment::Center => ColumnumnAlign::Center,
+            Alignment::Right => ColumnumnAlign::Right,
         }
     }
 }
