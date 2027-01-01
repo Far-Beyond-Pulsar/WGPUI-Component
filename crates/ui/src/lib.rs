@@ -57,7 +57,6 @@ mod window_wrapper;
 
 pub(crate) mod actions;
 
-pub mod accordion;
 
 pub mod alert;
 pub mod animation;
@@ -181,7 +180,6 @@ pub use window_wrapper::{drawer_window, drawer_window_entity, drawer_window_view
 // Re-export common form components
 pub use form::{SettingCard, SettingRow};
 
-pub use accordion::{Accordion, AccordionItem, CollapsibleSection};
 
 pub use component::*;
 pub use hierarchical_list_view::{
