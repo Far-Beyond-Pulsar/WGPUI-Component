@@ -136,7 +136,6 @@ pub mod empty;
 
 #[cfg(feature = "upstream-components")] pub mod attachment;
 
-#[cfg(feature = "upstream-components")] pub mod carousel;
 
 #[cfg(feature = "upstream-components")] pub mod collapsible;
 

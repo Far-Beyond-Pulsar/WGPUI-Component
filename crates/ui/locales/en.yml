@@ -178,10 +178,3 @@ Window.Title.FileManager: "File Manager"
 Pagination.previous: "Previous"
 Pagination.next: "Next"
 
-# Carousel
-Carousel.label: "Carousel"
-Carousel.slide: "Slide %{current} of %{total}"
-Carousel.previous: "Previous slide"
-Carousel.next: "Next slide"
-Carousel.pagination: "Slides"
-Carousel.go_to_slide: "Go to slide %{current}"
