@@ -143,7 +143,6 @@ pub mod empty;
 
 #[cfg(feature = "chat-components")] pub mod message;
 
-#[cfg(feature = "chat-components")] pub mod message_scroller;
 
 #[cfg(feature = "upstream-components")] pub mod pagination;
 
