@@ -174,7 +174,4 @@ Replication.Plus: "+%{count}"
 # Window Titles (shared with ui_common)
 Window.Title.FileManager: "File Manager"
 
-# Pagination
-Pagination.previous: "Previous"
-Pagination.next: "Next"
 

@@ -142,7 +142,6 @@ pub mod empty;
 #[cfg(feature = "chat-components")] pub mod message;
 
 
-#[cfg(feature = "upstream-components")] pub mod pagination;
 
 
 #[cfg(feature = "upstream-components")] pub mod stepper;
