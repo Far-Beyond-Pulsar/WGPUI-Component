@@ -146,16 +146,10 @@ pub mod empty;
 
 #[cfg(feature = "upstream-components")] pub mod stepper;
 
-#[cfg(feature = "webview")]
-
-pub mod webview;
 
 pub mod workspace;
 
 use gpui::{App, SharedString};
-// re-export
-#[cfg(feature = "webview")]
-pub use wry;
 
 pub use crate::Disableable;
 pub use event::InteractiveElementExt;
