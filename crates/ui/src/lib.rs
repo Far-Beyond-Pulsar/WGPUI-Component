@@ -79,7 +79,6 @@ pub mod download_item;
 pub mod download_manager;
 pub mod draggable;
 
-pub mod draggable_tabs;
 
 pub mod drawer;
 pub mod drop_area;
