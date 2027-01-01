@@ -2,6 +2,7 @@ mod dock;
 mod invalid_panel;
 pub mod lazy_panel;
 mod panel;
+mod panel_boundary;
 mod popout;
 mod stack_panel;
 mod state;

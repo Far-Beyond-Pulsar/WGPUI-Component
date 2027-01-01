@@ -14,6 +14,8 @@ Dock.Zoom In: "Vergrößern"
 Dock.Zoom Out: "Verkleinern"
 Dock.Collapse: "Einklappen"
 Dock.Expand: "Ausklappen"
+Dock.Panel Failed: "Dieser Bereich konnte nicht gezeichnet werden."
+Dock.Panel Retry: "Erneut versuchen"
 
 # Kalender
 Calendar.week.0: "So"

@@ -722,8 +722,17 @@ impl TabPanel {
 
         let panel_content = active_panel
             .view()
-            .cached(StyleRefinement::default().absolute().size_full())
-            .into_any_element();
+            .cached(StyleRefinement::default().size_full());
+        // A panel that panics while it is drawn is replaced, on its own.
+        let panel_content = crate::dock::panel_boundary::contain(
+            gpui::ElementId::NamedInteger(
+                "panel-boundary".into(),
+                active_panel.panel_id(cx).as_u64(),
+            ),
+            active_panel.panel_name(cx),
+            panel_content,
+        );
+        let panel_content = div().absolute().size_full().child(panel_content);
         let content_id =
             gpui::ElementId::NamedInteger("tab-content".into(), active_panel.panel_id(cx).as_u64());
 

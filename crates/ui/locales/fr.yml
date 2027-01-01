@@ -14,6 +14,8 @@ Dock.Zoom In: "Zoom avant"
 Dock.Zoom Out: "Zoom arrière"
 Dock.Collapse: "Réduire"
 Dock.Expand: "Développer"
+Dock.Panel Failed: "Impossible d’afficher ce panneau."
+Dock.Panel Retry: "Réessayer"
 
 # Calendar
 Calendar.week.0: "Di"
