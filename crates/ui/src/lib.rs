@@ -142,7 +142,6 @@ pub mod empty;
 
 
 
-#[cfg(feature = "upstream-components")] pub mod stepper;
 
 
 pub mod workspace;
