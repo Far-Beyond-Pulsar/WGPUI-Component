@@ -137,7 +137,6 @@ pub mod empty;
 
 #[cfg(feature = "upstream-components")] pub mod collapsible;
 
-#[cfg(feature = "upstream-components")] pub mod hover_card;
 
 
 #[cfg(feature = "chat-components")] pub mod message;
