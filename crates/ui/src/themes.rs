@@ -48,12 +48,44 @@ use rust_embed::RustEmbed;
 #[folder = "themes"]
 struct EmbeddedThemes;
 
+/// The per-user app-data directory, as `ProjectDirs::from("com", "Pulsar",
+/// "Pulsar_Engine")` of the `directories` crate named it: people's settings are
+/// there, so it must not change.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn user_data_dir() -> Option<PathBuf> {
+    let base = dirs::data_dir()?;
+    Some(if cfg!(windows) {
+        base.join(r"Pulsar\Pulsar_Engine\data")
+    } else if cfg!(any(target_os = "macos", target_os = "ios")) {
+        base.join("com.Pulsar.Pulsar_Engine")
+    } else {
+        base.join("pulsar_engine")
+    })
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_per_user_folder_is_where_it_always_was() {
+        let folder = if cfg!(windows) {
+            r"Pulsar\Pulsar_Engine\data"
+        } else if cfg!(target_os = "macos") {
+            "com.Pulsar.Pulsar_Engine"
+        } else {
+            "pulsar_engine"
+        };
+        assert_eq!(user_data_dir(), dirs::data_dir().map(|base| base.join(folder)));
+    }
+}
+
 fn get_state_file_path() -> PathBuf {
     #[cfg(not(target_family = "wasm"))]
     {
-        let proj_dirs = directories::ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")
-            .expect("Could not determine app data directory");
-        return proj_dirs.data_dir().join("state.json");
+        return user_data_dir()
+            .expect("Could not determine app data directory")
+            .join("state.json");
     }
     #[cfg(target_family = "wasm")]
     PathBuf::from("state.json")
@@ -85,12 +117,9 @@ pub fn init(cx: &mut App) {
 
     // Get app data directory
     #[cfg(not(target_family = "wasm"))]
-    let themes_dir = {
-        let proj_dirs = directories::ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")
-            .expect("Could not determine app data directory");
-        let app_data_dir = proj_dirs.data_dir();
-        app_data_dir.join("themes")
-    };
+    let themes_dir = user_data_dir()
+        .expect("Could not determine app data directory")
+        .join("themes");
     #[cfg(target_family = "wasm")]
     let themes_dir = PathBuf::from("themes");
 
