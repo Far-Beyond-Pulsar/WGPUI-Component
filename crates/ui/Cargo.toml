@@ -24,16 +24,10 @@ chat-components = ["dep:wgpui-base", "flamegraph"]
 
 # Enable syntax highlighting support for the code editor.
 tree-sitter-languages = [
-    "dep:tree-sitter-bash",    "dep:tree-sitter-c",         "dep:tree-sitter-c-sharp",
-    "dep:tree-sitter-cmake",   "dep:tree-sitter-cpp",       "dep:tree-sitter-css",
-    "dep:tree-sitter-diff",    "dep:tree-sitter-elixir",    "dep:tree-sitter-embedded-template",
-    "dep:tree-sitter-go",      "dep:tree-sitter-graphql",   "dep:tree-sitter-html",
-    "dep:tree-sitter-java",    "dep:tree-sitter-javascript","dep:tree-sitter-jsdoc",
-    "dep:tree-sitter-make",    "dep:tree-sitter-md",
-    "dep:tree-sitter-proto",   "dep:tree-sitter-python",    "dep:tree-sitter-ruby",
-    "dep:tree-sitter-rust",    "dep:tree-sitter-scala",     "dep:tree-sitter-sequel",
-    "dep:tree-sitter-swift",   "dep:tree-sitter-toml-ng",   "dep:tree-sitter-typescript",
-    "dep:tree-sitter-yaml",    "dep:tree-sitter-zig",
+    "dep:tree-sitter-rust",
+    "dep:tree-sitter-sequel",
+    "dep:tree-sitter-toml-ng",
+    "dep:tree-sitter-typescript",
 ]
 
 inspector = ["gpui-ce/inspector"]
@@ -110,34 +104,10 @@ tree-sitter = "0.25"
 tree-sitter-json = "0.24"
 
 # Tree-sitter language grammars (all optional, enabled by tree-sitter-languages feature)
-tree-sitter-bash               = { version = "0.25",  optional = true }
-tree-sitter-c                  = { version = "0.24",  optional = true }
-tree-sitter-c-sharp            = { version = "0.23",  optional = true }
-tree-sitter-cmake              = { version = "0.7",   optional = true }
-tree-sitter-cpp                = { version = "0.23",  optional = true }
-tree-sitter-css                = { version = "0.25",  optional = true }
-tree-sitter-diff               = { version = "0.1",   optional = true }
-tree-sitter-elixir             = { version = "0.3",   optional = true }
-tree-sitter-embedded-template  = { version = "0.25",  optional = true }
-tree-sitter-go                 = { version = "0.25",  optional = true }
-tree-sitter-graphql            = { version = "0.1",   optional = true }
-tree-sitter-html               = { version = "0.23",  optional = true }
-tree-sitter-java               = { version = "0.23",  optional = true }
-tree-sitter-javascript         = { version = "0.25",  optional = true }
-tree-sitter-jsdoc              = { version = "0.25",  optional = true }
-tree-sitter-make               = { version = "1.1",   optional = true }
-tree-sitter-md                 = { git = "https://github.com/tree-sitter-grammars/tree-sitter-markdown", tag = "v0.5.3", optional = true }
-tree-sitter-proto              = { version = "0.4",   optional = true }
-tree-sitter-python             = { version = "0.25",  optional = true }
-tree-sitter-ruby               = { version = "0.23",  optional = true }
 tree-sitter-rust               = { version = "0.24",  optional = true }
-tree-sitter-scala              = { version = "0.26",  optional = true }
 tree-sitter-sequel             = { version = "0.3",   optional = true }
-tree-sitter-swift              = { version = "0.7",   optional = true }
 tree-sitter-toml-ng            = { version = "0.7",   optional = true }
 tree-sitter-typescript         = { version = "0.23",  optional = true }
-tree-sitter-yaml               = { version = "0.7",   optional = true }
-tree-sitter-zig                = { version = "1.1",   optional = true }
 
 
 [target.'cfg(windows)'.dependencies]
