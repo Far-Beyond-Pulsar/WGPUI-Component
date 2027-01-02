@@ -548,7 +548,7 @@ fn host_documents_always_satisfy_the_schema() {
 
 /// Many more seeds: `cargo test -p collab --test convergence -- --ignored`.
 #[test]
-#[ignore]
+#[ignore = "a long soak over 600 seeds, run on demand"]
 fn soak() {
     let (fails, _) = sweep(10_000..10_600, Profile::Mixed, false);
     assert_clean(&fails, "soak");
