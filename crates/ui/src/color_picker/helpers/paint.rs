@@ -703,7 +703,7 @@ mod bake_tests {
     /// Run with `cargo test -p ui --lib measure_picker_bakes -- --ignored --nocapture`.
     /// No timing assertions: machines and build profiles vary.
     #[test]
-    #[ignore]
+    #[ignore = "a measurement, not a check"]
     fn measure_picker_bakes() {
         use std::hint::black_box;
         for scale in [1.0, 2.0] {
