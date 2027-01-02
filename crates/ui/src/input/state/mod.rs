@@ -18,6 +18,8 @@ pub use core::{
 pub(in crate::input) use core::{LastLayout, CONTEXT};
 
 #[cfg(test)]
+mod center_text_tests;
+#[cfg(test)]
 mod value_sync_tests;
 #[cfg(test)]
 mod fixed_height_tests;

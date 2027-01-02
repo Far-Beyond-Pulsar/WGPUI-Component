@@ -30,6 +30,7 @@ pub struct TextInput {
     cleanable: bool,
     mask_toggle: bool,
     disabled: bool,
+    center_text: bool,
     bordered: bool,
     focus_bordered: bool,
     tab_index: isize,
@@ -56,6 +57,7 @@ impl TextInput {
             cleanable: false,
             mask_toggle: false,
             disabled: false,
+            center_text: false,
             bordered: true,
             focus_bordered: true,
             tab_index: 0,
@@ -117,6 +119,13 @@ impl TextInput {
     /// Set to disable the input field.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Center the text of a single-line input while it fits; a longer text
+    /// starts at the left and scrolls as usual.
+    pub fn center_text(mut self, center: bool) -> Self {
+        self.center_text = center;
         self
     }
 
@@ -363,6 +372,7 @@ impl RenderOnce for TextInput {
                 state.render_revision = state.render_revision.wrapping_add(1);
             }
             state.disabled = self.disabled;
+            state.center_text = self.center_text;
             state.fixed_height = fixed_height;
         });
 
