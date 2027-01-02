@@ -14,7 +14,7 @@ use gpui::{
 #[cfg(not(target_family = "wasm"))]
 use smol::stream::StreamExt;
 
-use crate::highlighter::HighlightTheme;
+use crate::highlighter::{CodeHighlighter, HighlightTheme};
 use crate::{
     global_state::GlobalState,
     input::{self},
@@ -111,6 +111,7 @@ enum TextViewType {
 enum Update {
     Text(SharedString),
     Style(Box<TextViewStyle>),
+    CodeHighlighter(Option<CodeHighlighter>),
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -119,6 +120,7 @@ struct UpdateFuture {
     highlight_theme: Arc<HighlightTheme>,
     current_style: TextViewStyle,
     current_text: SharedString,
+    code_highlighter: Option<CodeHighlighter>,
     timer: Timer,
     rx: smol::channel::Receiver<Update>,
     tx_result: smol::channel::Sender<Result<ParsedContent, SharedString>>,
@@ -132,6 +134,7 @@ impl UpdateFuture {
         style: TextViewStyle,
         text: SharedString,
         highlight_theme: Arc<HighlightTheme>,
+        code_highlighter: Option<CodeHighlighter>,
         rx: smol::channel::Receiver<Update>,
         tx_result: smol::channel::Sender<Result<ParsedContent, SharedString>>,
         delay: Duration,
@@ -141,6 +144,7 @@ impl UpdateFuture {
             highlight_theme,
             current_style: style,
             current_text: text,
+            code_highlighter,
             timer: Timer::never(),
             rx,
             tx_result,
@@ -179,6 +183,12 @@ impl Future for UpdateFuture {
                             this.current_style = *style;
                             true
                         }
+                        Update::CodeHighlighter(highlighter)
+                            if this.code_highlighter != highlighter =>
+                        {
+                            this.code_highlighter = highlighter;
+                            true
+                        }
                         _ => false,
                     };
                     if changed {
@@ -198,6 +208,7 @@ impl Future for UpdateFuture {
                         &this.current_text,
                         this.current_style.clone(),
                         &this.highlight_theme,
+                        this.code_highlighter,
                     );
                     _ = this.tx_result.try_send(res);
                     continue;
@@ -215,6 +226,7 @@ enum InitState {
         text: SharedString,
         style: Box<TextViewStyle>,
         highlight_theme: Arc<HighlightTheme>,
+        code_highlighter: Option<CodeHighlighter>,
     },
     #[cfg(not(target_family = "wasm"))]
     Initialized { tx: smol::channel::Sender<Update> },
@@ -395,6 +407,7 @@ impl TextView {
             text: text.into(),
             style: Default::default(),
             highlight_theme: highlight_theme.clone(),
+            code_highlighter: None,
         }
     }
 
@@ -522,6 +535,24 @@ impl TextView {
         self
     }
 
+    /// Colour fenced code blocks with `code_highlighter` when it answers for
+    /// their language, and with the built-in highlighter otherwise.
+    pub fn code_highlighter(mut self, code_highlighter: Option<CodeHighlighter>) -> Self {
+        if let Some(init_state) = &mut self.init_state {
+            match init_state {
+                InitState::Initializing {
+                    code_highlighter: current,
+                    ..
+                } => *current = code_highlighter,
+                #[cfg(not(target_family = "wasm"))]
+                InitState::Initialized { tx } => {
+                    let _ = tx.try_send(Update::CodeHighlighter(code_highlighter));
+                }
+            }
+        }
+        self
+    }
+
     /// Set the text view to be selectable, default is false.
     pub fn selectable(mut self) -> Self {
         self.selectable = true;
@@ -570,6 +601,7 @@ impl Element for TextView {
             text,
             style,
             highlight_theme,
+            code_highlighter,
         }) = self.init_state.take()
         {
             let style = *style;
@@ -577,8 +609,15 @@ impl Element for TextView {
             let (tx, rx) = smol::channel::unbounded::<Update>();
             let (tx_result, rx_result) =
                 smol::channel::unbounded::<Result<ParsedContent, SharedString>>();
-            let parsed_result = (!self.defer_initial_parse)
-                .then(|| parse_content(type_, &text, style.clone(), &highlight_theme));
+            let parsed_result = (!self.defer_initial_parse).then(|| {
+                parse_content(
+                    type_,
+                    &text,
+                    style.clone(),
+                    &highlight_theme,
+                    code_highlighter,
+                )
+            });
             let loading_source = self.defer_initial_parse.then(|| text.clone());
 
             self.state.update(cx, {
@@ -618,6 +657,7 @@ impl Element for TextView {
                 style,
                 text,
                 highlight_theme,
+                code_highlighter,
                 rx,
                 tx_result,
                 Duration::from_millis(self.debounce_ms),
@@ -758,9 +798,11 @@ fn parse_content(
     text: &str,
     style: TextViewStyle,
     highlight_theme: &HighlightTheme,
+    code_highlighter: Option<CodeHighlighter>,
 ) -> Result<ParsedContent, SharedString> {
     let mut node_cx = NodeContext {
         style: style.clone(),
+        code_highlighter,
         ..NodeContext::default()
     };
 

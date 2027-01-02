@@ -351,9 +351,10 @@ impl Paragraph {
 #[cfg(not(target_family = "wasm"))]
 const STYLED_BLOCKS: usize = 256;
 
-/// A language, a code and the hash of the theme it was coloured with.
+/// A language, a code, the hash of the theme it was coloured with and the
+/// highlighter that coloured it.
 #[cfg(not(target_family = "wasm"))]
-type StyledKey = (SharedString, SharedString, u64);
+type StyledKey = (SharedString, SharedString, u64, usize);
 
 #[cfg(not(target_family = "wasm"))]
 type Styles = Vec<(Range<usize>, HighlightStyle)>;
@@ -361,19 +362,29 @@ type Styles = Vec<(Range<usize>, HighlightStyle)>;
 /// The styles of a code block. A block that did not change since it was last
 /// made is not parsed again.
 #[cfg(not(target_family = "wasm"))]
-fn code_styles(code: &SharedString, lang: &SharedString, theme: &HighlightTheme) -> Styles {
+fn code_styles(
+    code: &SharedString,
+    lang: &SharedString,
+    theme: &HighlightTheme,
+    code_highlighter: Option<crate::highlighter::CodeHighlighter>,
+) -> Styles {
     static CACHE: Lazy<Mutex<Cache<StyledKey, Styles>>> =
         Lazy::new(|| Mutex::new(Cache::new(STYLED_BLOCKS)));
 
     let mut hasher = DefaultHasher::new();
     theme.hash(&mut hasher);
-    let key = (lang.clone(), code.clone(), hasher.finish());
+    let key = (
+        lang.clone(),
+        code.clone(),
+        hasher.finish(),
+        code_highlighter.map_or(0, |highlighter| highlighter as usize),
+    );
     if let Ok(mut cache) = CACHE.lock() {
         if let Some(styles) = cache.get(&key) {
             return styles;
         }
     }
-    let styles = parse_styles(code, lang, theme);
+    let styles = parse_styles(code, lang, theme, code_highlighter);
     if let Ok(mut cache) = CACHE.lock() {
         cache.insert(key, styles.clone());
     }
@@ -381,7 +392,15 @@ fn code_styles(code: &SharedString, lang: &SharedString, theme: &HighlightTheme)
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn parse_styles(code: &str, lang: &str, theme: &HighlightTheme) -> Styles {
+fn parse_styles(
+    code: &str,
+    lang: &str,
+    theme: &HighlightTheme,
+    code_highlighter: Option<crate::highlighter::CodeHighlighter>,
+) -> Styles {
+    if let Some(styles) = code_highlighter.and_then(|highlight| highlight(lang, code, theme)) {
+        return styles;
+    }
     let mut highlighter = SyntaxHighlighter::new(lang);
     highlighter.update(None, &Rope::from_str(code));
     highlighter.styles(&(0..code.len()), theme)
@@ -392,6 +411,7 @@ fn code_styles(
     _: &SharedString,
     _: &SharedString,
     _: &HighlightTheme,
+    _: Option<crate::highlighter::CodeHighlighter>,
 ) -> Vec<(Range<usize>, HighlightStyle)> {
     Vec::new()
 }
@@ -418,9 +438,10 @@ impl CodeBlock {
         lang: Option<SharedString>,
         style: &TextViewStyle,
         highlight_theme: &HighlightTheme,
+        code_highlighter: Option<crate::highlighter::CodeHighlighter>,
     ) -> Self {
         let styles = match &lang {
-            Some(lang) => code_styles(&code, lang, highlight_theme),
+            Some(lang) => code_styles(&code, lang, highlight_theme, code_highlighter),
             None => Vec::new(),
         };
 
@@ -584,6 +605,7 @@ impl CodeBlock {
 pub(crate) struct NodeContext {
     pub(crate) link_refs: HashMap<SharedString, LinkMark>,
     pub(crate) style: TextViewStyle,
+    pub(crate) code_highlighter: Option<crate::highlighter::CodeHighlighter>,
 }
 
 impl NodeContext {
@@ -1715,6 +1737,7 @@ impl Node {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod highlight_tests {
     use super::*;
+    use crate::highlighter::CodeHighlighter;
 
     const BLOCK: &str = "/// Adds the numbers.\nfn sum(values: &[u32]) -> u32 {\n    let mut total = 0;\n    for value in values {\n        total += value;\n    }\n    total\n}\n";
 
@@ -1723,9 +1746,51 @@ mod highlight_tests {
         let theme = HighlightTheme::default_dark();
         let code = SharedString::from(BLOCK);
         let lang = SharedString::from("rust");
-        let first = code_styles(&code, &lang, &theme);
-        assert_eq!(first, parse_styles(&code, &lang, &theme));
-        assert_eq!(first, code_styles(&code, &lang, &theme));
+        let first = code_styles(&code, &lang, &theme, None);
+        assert_eq!(first, parse_styles(&code, &lang, &theme, None));
+        assert_eq!(first, code_styles(&code, &lang, &theme, None));
+    }
+
+    fn test_highlighter(language: &str, text: &str, _theme: &HighlightTheme) -> Option<Styles> {
+        if language != "host-test" {
+            return None;
+        }
+        let start = text.find("HOST")?;
+        let mut style = HighlightStyle::default();
+        style.color = Some(gpui::green().into());
+        Some(vec![(start..start + "HOST".len(), style)])
+    }
+
+    #[test]
+    fn the_code_highlighter_is_used_and_built_in_colours_a_language_it_answers_nothing_for() {
+        let theme = HighlightTheme::default_dark();
+        let style = TextViewStyle::default();
+        let host = CodeBlock::new(
+            SharedString::from("a HOST b"),
+            Some(SharedString::from("host-test")),
+            &style,
+            &theme,
+            Some(test_highlighter),
+        );
+        assert_eq!(host.styles.len(), 1);
+        assert_eq!(host.styles[0].0, 2..6);
+        assert_eq!(host.styles[0].1.color, Some(gpui::green().into()));
+
+        let built_in = CodeBlock::new(
+            SharedString::from("{\"a\": 1}"),
+            Some(SharedString::from("json")),
+            &style,
+            &theme,
+            Some(test_highlighter),
+        );
+        assert!(
+            built_in
+                .styles
+                .iter()
+                .any(|(range, style)| !range.is_empty() && style.color.is_some()),
+            "the built-in JSON highlighter coloured nothing: {:?}",
+            built_in.styles
+        );
     }
 
     /// The time an answer of five code blocks, streamed in 100 pieces, spends
@@ -1752,21 +1817,32 @@ mod highlight_tests {
         for (name, styles) in [
             (
                 "parsing every block",
-                parse as fn(&SharedString, &SharedString, &HighlightTheme) -> Styles,
+                parse
+                    as fn(
+                        &SharedString,
+                        &SharedString,
+                        &HighlightTheme,
+                        Option<CodeHighlighter>,
+                    ) -> Styles,
             ),
             ("with the cache", code_styles),
         ] {
             let start = std::time::Instant::now();
             for blocks in &pieces {
                 for code in blocks {
-                    std::hint::black_box(styles(code, &lang, &theme));
+                    std::hint::black_box(styles(code, &lang, &theme, None));
                 }
             }
             println!("{name}: {:?} ({} bytes)", start.elapsed(), answer.len());
         }
     }
 
-    fn parse(code: &SharedString, lang: &SharedString, theme: &HighlightTheme) -> Styles {
-        parse_styles(code, lang, theme)
+    fn parse(
+        code: &SharedString,
+        lang: &SharedString,
+        theme: &HighlightTheme,
+        code_highlighter: Option<CodeHighlighter>,
+    ) -> Styles {
+        parse_styles(code, lang, theme, code_highlighter)
     }
 }
