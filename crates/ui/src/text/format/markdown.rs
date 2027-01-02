@@ -167,7 +167,8 @@ mod tests {
 
     /// Every feature of `testdata/features.md` is parsed into the same tree as
     /// with the parser used before, but for hard line breaks, which are now
-    /// kept, and dollar amounts, which are no longer a formula.
+    /// kept, soft ones, which are now spaces, and dollar amounts, which are no
+    /// longer a formula.
     #[test]
     fn every_feature_keeps_its_structure() {
         let mut cx = NodeContext::default();
@@ -434,6 +435,56 @@ mod tests {
     #[test]
     fn hard_breaks_are_kept() {
         assert_eq!(texts(&blocks("a  \nb\\\nc")), ["a\nb\nc"]);
+        assert_eq!(texts(&blocks("a<br>\nb")), ["a\nb"]);
+    }
+
+    /// The text of every paragraph, including those in lists and quotes.
+    fn nested_texts(blocks: &[Node]) -> Vec<String> {
+        blocks
+            .iter()
+            .flat_map(|block| match block {
+                Node::List { children, .. }
+                | Node::ListItem { children, .. }
+                | Node::Blockquote { children } => nested_texts(children),
+                _ => texts(std::slice::from_ref(block)),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_soft_break_is_a_space() {
+        for source in [
+            "one\ntwo three",
+            "one\r\ntwo three",
+            "- one\n  two three",
+            "- one\ntwo three",
+            "> one\n> two three",
+            "> one\ntwo three",
+            "**one**\n[two](https://a.dev) three",
+            "[one](https://a.dev)\n**two** three",
+            "**one\ntwo** three",
+            "`one`\n*two* three",
+        ] {
+            assert_eq!(
+                nested_texts(&blocks(source)),
+                ["one two three"],
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_soft_break_in_chinese_or_japanese_is_nothing() {
+        for (source, text) in [
+            ("中文\n汉字", "中文汉字"),
+            ("ひら\nカナ", "ひらカナ"),
+            ("**中文**\n[汉字](https://a.dev)", "中文汉字"),
+            ("中文\nword", "中文 word"),
+            ("word\n中文", "word 中文"),
+            ("한국\n어", "한국 어"),
+        ] {
+            assert_eq!(nested_texts(&blocks(source)), [text], "{source:?}");
+        }
     }
 
     #[test]
@@ -844,6 +895,47 @@ fn keep_line_ends(span: &str, code: &str) -> String {
     code
 }
 
+/// What the single line end between `before` and `after` is drawn as: a space,
+/// or nothing after a `<br>` and between two Chinese or Japanese characters.
+fn soft_break(
+    before: &[(Event, Range<usize>)],
+    after: &[(Event, Range<usize>)],
+) -> Option<&'static str> {
+    fn text<'a>((event, _): &'a (Event, Range<usize>)) -> Option<&'a str> {
+        match event {
+            Event::Text(text) | Event::Code(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    if let Some((Event::InlineHtml(html), _)) = before.last() {
+        if html.to_ascii_lowercase().starts_with("<br") {
+            return None;
+        }
+    }
+    let last = before
+        .iter()
+        .rev()
+        .find_map(|event| text(event)?.chars().next_back());
+    let first = after.iter().find_map(|event| text(event)?.chars().next());
+    let unspaced = last.is_some_and(is_unspaced) && first.is_some_and(is_unspaced);
+    (!unspaced).then_some(" ")
+}
+
+/// Whether `c` is of Chinese or Japanese writing, which puts no spaces between
+/// words. Korean does, so it is not.
+fn is_unspaced(c: char) -> bool {
+    matches!(c,
+        '\u{3000}'..='\u{30ff}'
+        | '\u{31f0}'..='\u{31ff}'
+        | '\u{3400}'..='\u{4dbf}'
+        | '\u{4e00}'..='\u{9fff}'
+        | '\u{f900}'..='\u{faff}'
+        | '\u{ff00}'..='\u{ff9f}'
+        | '\u{20000}'..='\u{3ffff}'
+    )
+}
+
 /// Parse Markdown into a tree of nodes.
 pub(crate) fn parse(
     raw: &str,
@@ -874,9 +966,11 @@ pub(crate) fn parse(
         .collect();
     definitions.sort_by_key(|(start, _)| *start);
 
+    let events: Vec<_> = parser.into_offset_iter().collect();
     let mut stack = vec![Md::new(Kind::Root, 0..normalized.len())];
-    for (event, range) in parser.into_offset_iter() {
-        let kind = match event {
+    for (index, (event, range)) in events.iter().enumerate() {
+        let range = range.clone();
+        let kind = match event.clone() {
             Event::Start(tag) => {
                 stack.push(Md::new(Kind::Tag(tag), range));
                 continue;
@@ -888,7 +982,10 @@ pub(crate) fn parse(
                 continue;
             }
             Event::Text(text) => Kind::Text(text.into_string()),
-            Event::SoftBreak => Kind::Text("\n".into()),
+            Event::SoftBreak => match soft_break(&events[..index], &events[index + 1..]) {
+                Some(space) => Kind::Text(space.into()),
+                None => continue,
+            },
             Event::HardBreak => Kind::HardBreak,
             Event::Code(code) => Kind::Code(keep_line_ends(&normalized[range.clone()], &code)),
             Event::InlineMath(math) => Kind::InlineMath(math.into_string()),

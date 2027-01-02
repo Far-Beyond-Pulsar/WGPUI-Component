@@ -27,7 +27,7 @@ root
       p "after a blank line"
       p "with a second paragraph"
   h2 "Footnotes and links"
-  p "A claim" i:"[note]" " with " <http://www.b.dev>:"www.b.dev" ", " <mailto:me@c.dev>:"me@c.dev" ", " <https://a.dev/x_(y)>:"https://a.dev/x_(y)" ", " <mailto:d@e.dev>:"d@e.dev" " and " <https://r.dev>{Title}:"a reference" ".\nA hard\nbreak and a\nsecond one."
+  p "A claim" i:"[note]" " with " <http://www.b.dev>:"www.b.dev" ", " <mailto:me@c.dev>:"me@c.dev" ", " <https://a.dev/x_(y)>:"https://a.dev/x_(y)" ", " <mailto:d@e.dev>:"d@e.dev" " and " <https://r.dev>{Title}:"a reference" ". A hard\nbreak and a\nsecond one."
   definition "r" "https://r.dev" Some("Title")
   p i:"[note]: " "The note."
   h2 "Inline HTML"
@@ -36,7 +36,7 @@ root
   callout Warning
     p "A callout with code."
   quote
-    p "A quote\nover two lines."
+    p "A quote over two lines."
   divider
   h2 "Code blocks"
   code Some("rust") "fn main() {\n    let x = \"y\"; // comment\n}"
