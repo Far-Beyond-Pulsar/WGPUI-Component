@@ -297,7 +297,7 @@ fn typing_survives_cuts_loss_and_reordering() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "a long soak over 3000 seeds, run on demand"]
 fn text_soak() {
     for seed in 1000..4000 {
         soak(seed);
