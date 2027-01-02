@@ -162,9 +162,6 @@ ColorPicker.Palette: "पैलेट: %{name}"
 # Hierarchical List View
 HierarchicalListView.Objects: "%{count} ऑब्जेक्ट"
 
-# Replication
-Replication.LockedBy: "%{user} द्वारा लॉक किया गया"
-Replication.Plus: "+%{count}"
 
 # Window Titles (shared with ui_common)
 Window.Title.FileManager: "फ़ाइल मैनेजर"

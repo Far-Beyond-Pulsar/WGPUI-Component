@@ -167,21 +167,8 @@ ColorPicker.Palette: "Palette: %{name}"
 # Hierarchical List View
 HierarchicalListView.Objects: "%{count} objects"
 
-# Replication
-Replication.LockedBy: "Locked by %{user}"
-Replication.Plus: "+%{count}"
 
 # Window Titles (shared with ui_common)
 Window.Title.FileManager: "File Manager"
 
-# Pagination
-Pagination.previous: "Previous"
-Pagination.next: "Next"
 
-# Carousel
-Carousel.label: "Carousel"
-Carousel.slide: "Slide %{current} of %{total}"
-Carousel.previous: "Previous slide"
-Carousel.next: "Next slide"
-Carousel.pagination: "Slides"
-Carousel.go_to_slide: "Go to slide %{current}"

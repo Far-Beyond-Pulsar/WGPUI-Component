@@ -3,7 +3,7 @@
 // Engine core types (used by UI components)
 pub mod assets;
 
-// Diagnostic, graph, and replication types — always available, no engine deps.
+// Diagnostic and graph types — always available, no engine deps.
 pub mod diagnostics;
 pub mod settings;
 pub mod themes;
@@ -57,7 +57,7 @@ mod window_wrapper;
 
 pub(crate) mod actions;
 
-pub mod accordion;
+
 pub mod alert;
 pub mod animation;
 pub mod avatar;
@@ -77,7 +77,8 @@ pub mod dock;
 pub mod download_item;
 pub mod download_manager;
 pub mod draggable;
-pub mod draggable_tabs;
+
+
 pub mod drawer;
 pub mod drop_area;
 pub mod dropdown;
@@ -90,7 +91,8 @@ pub mod highlighter;
 pub mod history;
 pub mod indicator;
 pub mod input;
-pub mod json_ui;
+
+
 pub mod label;
 pub mod link;
 pub mod list;
@@ -102,8 +104,9 @@ pub mod plot;
 pub mod popover;
 pub mod progress;
 pub mod radio;
-pub mod rating;
-pub mod replication; // Multi-user editing and state replication
+
+
+
 #[cfg(feature = "collab")]
 pub mod collab; // Multi-user editing: bind inputs to replicated state
 pub mod resizable;
@@ -127,24 +130,22 @@ pub mod empty;
 // Upstream component surface. These modules are kept public so downstream
 // applications can opt into each component independently.
 #[cfg(feature = "chat-components")] pub mod bubble;
-#[cfg(feature = "upstream-components")] pub mod attachment;
-#[cfg(feature = "upstream-components")] pub mod carousel;
-#[cfg(feature = "upstream-components")] pub mod collapsible;
-#[cfg(feature = "upstream-components")] pub mod hover_card;
-#[cfg(feature = "upstream-components")] pub mod marker;
+
+
+
+
+
+
 #[cfg(feature = "chat-components")] pub mod message;
-#[cfg(feature = "chat-components")] pub mod message_scroller;
-#[cfg(feature = "upstream-components")] pub mod pagination;
-#[cfg(feature = "upstream-components")] pub mod shimmer;
-#[cfg(feature = "upstream-components")] pub mod stepper;
-#[cfg(feature = "webview")]
-pub mod webview;
+
+
+
+
+
+
 pub mod workspace;
 
 use gpui::{App, SharedString};
-// re-export
-#[cfg(feature = "webview")]
-pub use wry;
 
 pub use crate::Disableable;
 pub use event::InteractiveElementExt;
@@ -167,7 +168,7 @@ pub use window_wrapper::{drawer_window, drawer_window_entity, drawer_window_view
 // Re-export common form components
 pub use form::{SettingCard, SettingRow};
 
-pub use accordion::{Accordion, AccordionItem, CollapsibleSection};
+
 pub use component::*;
 pub use hierarchical_list_view::{
     HierarchicalTreeView, HierarchyConfig, HierarchyItem, HierarchyLayout, HierarchyListState,
@@ -226,8 +227,6 @@ pub fn init(cx: &mut App) {
     // Ordering-sensitive: these must run before auto-registered components.
     theme::init(cx);
     global_state::init(cx);
-    #[cfg(feature = "pulsar-engine")]
-    replication::init(cx);
     #[cfg(all(
         any(feature = "inspector", debug_assertions),
         not(target_family = "wasm")

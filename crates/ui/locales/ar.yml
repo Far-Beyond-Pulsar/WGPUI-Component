@@ -162,9 +162,6 @@ ColorPicker.Palette: "اللوحة: %{name}"
 # Hierarchical List View
 HierarchicalListView.Objects: "%{count} كائن"
 
-# Replication
-Replication.LockedBy: "مقفل بواسطة %{user}"
-Replication.Plus: "+%{count}"
 
 # Window Titles (shared with ui_common)
 Window.Title.FileManager: "مدير الملفات"

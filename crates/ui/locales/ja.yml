@@ -163,8 +163,6 @@ ColorPicker.Palette: "パレット: %{name}"
 HierarchicalListView.Objects: "%{count} 個のオブジェクト"
 
 # レプリケーション
-Replication.LockedBy: "%{user} によってロックされています"
-Replication.Plus: "+%{count}"
 
 # ウィンドウタイトル (ui_common と共有)
 Window.Title.FileManager: "ファイルマネージャー"

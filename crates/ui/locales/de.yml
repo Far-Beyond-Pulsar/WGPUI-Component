@@ -163,8 +163,6 @@ ColorPicker.Palette: "Palette: %{name}"
 HierarchicalListView.Objects: "%{count} Objekte"
 
 # Replikation
-Replication.LockedBy: "Gesperrt von %{user}"
-Replication.Plus: "+%{count}"
 
 # Fenstertitel
 Window.Title.FileManager: "Dateimanager"
