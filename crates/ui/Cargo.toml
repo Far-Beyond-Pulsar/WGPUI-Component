@@ -57,7 +57,7 @@ collab = { path = "../collab", optional = true }
 
 anyhow = "1"
 base64 = "0.22"
-chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "1", features = ["js"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 linkme = "0.3"
 lsp-types = { package = "gen-lsp-types", version = "0.11.0" }

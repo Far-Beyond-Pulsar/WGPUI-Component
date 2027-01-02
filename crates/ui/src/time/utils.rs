@@ -1,34 +1,6 @@
-use chrono::{Datelike, Duration, NaiveDate};
+use jiff::{civil, Span};
 
-trait NaiveDateExt {
-    fn days_in_month(&self) -> i32;
-    fn is_leap_year(&self) -> bool;
-}
-
-impl NaiveDateExt for chrono::NaiveDate {
-    fn days_in_month(&self) -> i32 {
-        let month = self.month();
-        match month {
-            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-            4 | 6 | 9 | 11 => 30,
-            2 => {
-                if self.is_leap_year() {
-                    29
-                } else {
-                    28
-                }
-            }
-            _ => panic!("Invalid month: {}", month),
-        }
-    }
-
-    fn is_leap_year(&self) -> bool {
-        let year = self.year();
-        return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    }
-}
-
-pub(crate) fn days_in_month(year: i32, month: u32) -> Vec<Vec<NaiveDate>> {
+pub(crate) fn days_in_month(year: i32, month: u32) -> Vec<Vec<civil::Date>> {
     let mut year = year;
     let mut month = month;
     if month > 12 {
@@ -40,9 +12,9 @@ pub(crate) fn days_in_month(year: i32, month: u32) -> Vec<Vec<NaiveDate>> {
         month = 12;
     }
 
-    let date = NaiveDate::from_ymd_opt(year, month, 1).unwrap();
-    let num_days = date.days_in_month();
-    let start_weekday = date.weekday().num_days_from_sunday();
+    let date = civil::date(year as i16, month as i8, 1);
+    let num_days = i32::from(date.days_in_month());
+    let start_weekday = date.weekday().to_sunday_zero_offset() as u32;
 
     // Get the days in the month, 2023-02 will returns
     // "29|30|31| 1| 2| 3| 4",
@@ -74,7 +46,7 @@ pub(crate) fn days_in_month(year: i32, month: u32) -> Vec<Vec<NaiveDate>> {
 
             #[allow(clippy::expect_fun_call)]
             let date = date
-                .checked_add_signed(Duration::days(day as i64))
+                .checked_add(Span::new().days(day))
                 .expect(&format!("invalid date {}-{} days {}", y, m, day));
             week_days.push(date);
         }
@@ -87,35 +59,15 @@ pub(crate) fn days_in_month(year: i32, month: u32) -> Vec<Vec<NaiveDate>> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{Datelike, NaiveDate};
+    use jiff::civil::{self, date};
 
-    use super::{days_in_month, NaiveDateExt};
-
-    #[test]
-    fn test_days_in_month() {
-        assert_eq!(
-            NaiveDate::from_ymd_opt(2024, 2, 1).unwrap().days_in_month(),
-            29
-        );
-        assert_eq!(
-            NaiveDate::from_ymd_opt(2023, 2, 1).unwrap().days_in_month(),
-            28
-        );
-        assert_eq!(
-            NaiveDate::from_ymd_opt(2023, 1, 1).unwrap().days_in_month(),
-            31
-        );
-        assert_eq!(
-            NaiveDate::from_ymd_opt(2023, 4, 1).unwrap().days_in_month(),
-            30
-        );
-    }
+    use super::days_in_month;
 
     #[test]
     fn test_days() {
         #[track_caller]
-        fn assert_case(date: NaiveDate, expected: Vec<&str>) {
-            let out = days_in_month(date.year(), date.month())
+        fn assert_case(date: civil::Date, expected: Vec<&str>) {
+            let out = days_in_month(date.year().into(), date.month() as u32)
                 .iter()
                 .map(|week| {
                     week.iter()
@@ -137,7 +89,7 @@ mod tests {
         }
 
         assert_case(
-            NaiveDate::from_ymd_opt(2024, 8, 1).unwrap(),
+            date(2024, 8, 1),
             vec![
                 "7-28|7-29|7-30|7-31| 1| 2| 3",
                 " 4| 5| 6| 7| 8| 9|10",
@@ -147,7 +99,7 @@ mod tests {
             ],
         );
         assert_case(
-            NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            date(2025, 1, 1),
             vec![
                 "2024-12-29|2024-12-30|2024-12-31| 1| 2| 3| 4",
                 " 5| 6| 7| 8| 9|10|11",
@@ -158,7 +110,7 @@ mod tests {
         );
 
         assert_case(
-            NaiveDate::from_ymd_opt(2024, 2, 1).unwrap(),
+            date(2024, 2, 1),
             vec![
                 "1-28|1-29|1-30|1-31| 1| 2| 3",
                 " 4| 5| 6| 7| 8| 9|10",
@@ -168,7 +120,7 @@ mod tests {
             ],
         );
         assert_case(
-            NaiveDate::from_ymd_opt(2023, 2, 20).unwrap(),
+            date(2023, 2, 20),
             vec![
                 "1-29|1-30|1-31| 1| 2| 3| 4",
                 " 5| 6| 7| 8| 9|10|11",
