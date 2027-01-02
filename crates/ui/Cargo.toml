@@ -95,7 +95,7 @@ unicode-segmentation = "1.12"
 # Native-only deps (excluded on WASM)
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 directories = "6"
-notify = "8"
+notify = "9"
 open = "5"
 smol = "2"
 resvg = "0.47"
@@ -103,10 +103,10 @@ ratex-layout = "0.1.16"
 ratex-parser = "0.1.16"
 ratex-svg = { version = "0.1.16", default-features = false, features = ["embed-fonts"] }
 ratex-types = "0.1.16"
-mermaid-rs-renderer = { version = "0.2.2", default-features = false }
+mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 rust_decimal = "1.37"
 streaming-iterator = "0.1"
-tree-sitter = "0.25"
+tree-sitter = "0.27"
 tree-sitter-json = "0.24"
 
 # Tree-sitter language grammars (all optional, enabled by tree-sitter-languages feature)
@@ -127,7 +127,7 @@ tree-sitter-javascript         = { version = "0.25",  optional = true }
 tree-sitter-jsdoc              = { version = "0.25",  optional = true }
 tree-sitter-make               = { version = "1.1",   optional = true }
 tree-sitter-md                 = { git = "https://github.com/tree-sitter-grammars/tree-sitter-markdown", tag = "v0.5.3", optional = true }
-tree-sitter-proto              = { version = "0.4",   optional = true }
+tree-sitter-proto              = { version = "0.6",   optional = true }
 tree-sitter-python             = { version = "0.25",  optional = true }
 tree-sitter-ruby               = { version = "0.23",  optional = true }
 tree-sitter-rust               = { version = "0.24",  optional = true }
