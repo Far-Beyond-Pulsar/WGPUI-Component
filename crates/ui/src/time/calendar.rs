@@ -1,11 +1,11 @@
 use std::{borrow::Cow, rc::Rc};
 
-use chrono::{Datelike, Local, NaiveDate};
 use gpui::{
     prelude::FluentBuilder as _, px, relative, App, ClickEvent, Context, ElementId, Empty, Entity,
     EventEmitter, FocusHandle, InteractiveElement, IntoElement, ParentElement, Render, RenderOnce,
     SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window,
 };
+use jiff::{civil, ZonedDateTime};
 use rust_i18n::t;
 
 use crate::{
@@ -24,8 +24,8 @@ pub enum CalendarEvent {
 /// The date of the calendar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Date {
-    Single(Option<NaiveDate>),
-    Range(Option<NaiveDate>, Option<NaiveDate>),
+    Single(Option<civil::Date>),
+    Range(Option<civil::Date>, Option<civil::Date>),
 }
 
 impl std::fmt::Display for Date {
@@ -41,20 +41,20 @@ impl std::fmt::Display for Date {
     }
 }
 
-impl From<NaiveDate> for Date {
-    fn from(date: NaiveDate) -> Self {
+impl From<civil::Date> for Date {
+    fn from(date: civil::Date) -> Self {
         Self::Single(Some(date))
     }
 }
 
-impl From<(NaiveDate, NaiveDate)> for Date {
-    fn from((start, end): (NaiveDate, NaiveDate)) -> Self {
+impl From<(civil::Date, civil::Date)> for Date {
+    fn from((start, end): (civil::Date, civil::Date)) -> Self {
         Self::Range(Some(start), Some(end))
     }
 }
 
 impl Date {
-    fn is_active(&self, v: &NaiveDate) -> bool {
+    fn is_active(&self, v: &civil::Date) -> bool {
         let v = *v;
         match self {
             Self::Single(d) => Some(v) == *d,
@@ -66,7 +66,7 @@ impl Date {
         matches!(self, Self::Single(_))
     }
 
-    fn is_in_range(&self, v: &NaiveDate) -> bool {
+    fn is_in_range(&self, v: &civil::Date) -> bool {
         let v = *v;
         match self {
             Self::Range(start, end) => {
@@ -100,7 +100,7 @@ impl Date {
         }
     }
 
-    pub fn start(&self) -> Option<NaiveDate> {
+    pub fn start(&self) -> Option<civil::Date> {
         match self {
             Self::Single(Some(date)) => Some(*date),
             Self::Range(Some(start), _) => Some(*start),
@@ -108,7 +108,7 @@ impl Date {
         }
     }
 
-    pub fn end(&self) -> Option<NaiveDate> {
+    pub fn end(&self) -> Option<civil::Date> {
         match self {
             Self::Range(_, Some(end)) => Some(*end),
             _ => None,
@@ -118,9 +118,9 @@ impl Date {
     /// Return formatted date string.
     pub fn format(&self, format: &str) -> Option<SharedString> {
         match self {
-            Self::Single(Some(date)) => Some(date.format(format).to_string().into()),
+            Self::Single(Some(date)) => Some(date.strftime(format).to_string().into()),
             Self::Range(Some(start), Some(end)) => {
-                Some(format!("{} - {}", start.format(format), end.format(format)).into())
+                Some(format!("{} - {}", start.strftime(format), end.strftime(format)).into())
             }
             _ => None,
         }
@@ -149,13 +149,13 @@ impl ViewMode {
 }
 
 pub struct IntervalMatcher {
-    before: Option<NaiveDate>,
-    after: Option<NaiveDate>,
+    before: Option<civil::Date>,
+    after: Option<civil::Date>,
 }
 
 pub struct RangeMatcher {
-    from: Option<NaiveDate>,
-    to: Option<NaiveDate>,
+    from: Option<civil::Date>,
+    to: Option<civil::Date>,
 }
 
 pub enum Matcher {
@@ -167,26 +167,26 @@ pub enum Matcher {
     /// Match the included days, except for those before and after the interval.
     ///
     /// Matcher::Interval(IntervalMatcher {
-    ///   before: Some(NaiveDate::from_ymd(2020, 1, 2)),
-    ///   after: Some(NaiveDate::from_ymd(2020, 1, 3)),
+    ///   before: Some(civil::date(2020, 1, 2)),
+    ///   after: Some(civil::date(2020, 1, 3)),
     /// })
     /// Will match the days that are not between 2020-01-02 and 2020-01-03.
     Interval(IntervalMatcher),
     /// Match the days within the range.
     ///
     /// Matcher::Range(RangeMatcher {
-    ///   from: Some(NaiveDate::from_ymd(2020, 1, 1)),
-    ///   to: Some(NaiveDate::from_ymd(2020, 1, 3)),
+    ///   from: Some(civil::date(2020, 1, 1)),
+    ///   to: Some(civil::date(2020, 1, 3)),
     /// })
     /// Will match the days that are between 2020-01-01 and 2020-01-03.
     Range(RangeMatcher),
     /// Match dates using a custom function.
     ///
-    /// let matcher = Matcher::Custom(Box::new(|date: &NaiveDate| {
-    ///     date.day0() < 5
+    /// let matcher = Matcher::Custom(Box::new(|date: &civil::Date| {
+    ///     date.day() <= 5
     /// }));
     /// Will match first 5 days of each month
-    Custom(Box<dyn Fn(&NaiveDate) -> bool + Send + Sync>),
+    Custom(Box<dyn Fn(&civil::Date) -> bool + Send + Sync>),
 }
 
 impl From<Vec<u32>> for Matcher {
@@ -197,7 +197,7 @@ impl From<Vec<u32>> for Matcher {
 
 impl<F> From<F> for Matcher
 where
-    F: Fn(&NaiveDate) -> bool + Send + Sync + 'static,
+    F: Fn(&civil::Date) -> bool + Send + Sync + 'static,
 {
     fn from(f: F) -> Self {
         Matcher::Custom(Box::new(f))
@@ -205,17 +205,19 @@ where
 }
 
 impl Matcher {
-    pub fn interval(before: Option<NaiveDate>, after: Option<NaiveDate>) -> Self {
+    pub fn interval(before: Option<civil::Date>, after: Option<civil::Date>) -> Self {
         Matcher::Interval(IntervalMatcher { before, after })
     }
 
-    pub fn range(from: Option<NaiveDate>, to: Option<NaiveDate>) -> Self {
+    pub fn range(from: Option<civil::Date>, to: Option<civil::Date>) -> Self {
         Matcher::Range(RangeMatcher { from, to })
     }
 
-    fn matched(&self, date: &NaiveDate) -> bool {
+    fn matched(&self, date: &civil::Date) -> bool {
         match self {
-            Matcher::DayOfWeek(days) => days.contains(&date.weekday().num_days_from_sunday()),
+            Matcher::DayOfWeek(days) => {
+                days.contains(&(date.weekday().to_sunday_zero_offset() as u32))
+            }
             Matcher::Interval(interval) => {
                 let before_check = interval.before.map_or(false, |before| date < &before);
                 let after_check = interval.after.map_or(false, |after| date > &after);
@@ -240,7 +242,7 @@ impl Matcher {
 
     pub fn custom<F>(f: F) -> Self
     where
-        F: Fn(&NaiveDate) -> bool + Send + Sync + 'static,
+        F: Fn(&civil::Date) -> bool + Send + Sync + 'static,
     {
         Matcher::Custom(Box::new(f))
     }
@@ -265,7 +267,7 @@ pub struct CalendarState {
     current_month: u8,
     years: Vec<Vec<i32>>,
     year_page: i32,
-    today: NaiveDate,
+    today: civil::Date,
     /// Number of the months view to show.
     number_of_months: usize,
     pub(crate) disabled_matcher: Option<Rc<Matcher>>,
@@ -273,20 +275,20 @@ pub struct CalendarState {
 
 impl CalendarState {
     pub fn new(_: &mut Window, cx: &mut Context<Self>) -> Self {
-        let today = Local::now().naive_local().date();
+        let today = ZonedDateTime::now().date();
         Self {
             focus_handle: cx.focus_handle(),
             view_mode: ViewMode::Day,
             date: Date::Single(None),
             current_month: today.month() as u8,
-            current_year: today.year(),
+            current_year: today.year().into(),
             years: vec![],
             year_page: 0,
             today,
             number_of_months: 1,
             disabled_matcher: None,
         }
-        .year_range((today.year() - 50, today.year() + 50))
+        .year_range((i32::from(today.year()) - 50, i32::from(today.year()) + 50))
     }
 
     /// Set the disabled matcher of the calendar state.
@@ -326,11 +328,11 @@ impl CalendarState {
         match self.date {
             Date::Single(Some(date)) => {
                 self.current_month = date.month() as u8;
-                self.current_year = date.year();
+                self.current_year = date.year().into();
             }
             Date::Range(Some(start), _) => {
                 self.current_month = start.month() as u8;
-                self.current_year = start.year();
+                self.current_year = start.year().into();
             }
             _ => {}
         }
@@ -392,7 +394,7 @@ impl CalendarState {
     }
 
     /// Returns the days of the month in a 2D vector to render on calendar.
-    fn days(&self) -> Vec<Vec<NaiveDate>> {
+    fn days(&self) -> Vec<Vec<civil::Date>> {
         (0..self.number_of_months)
             .flat_map(|offset| {
                 days_in_month(self.current_year, self.current_month as u32 + offset as u32)
@@ -530,7 +532,7 @@ impl Calendar {
 
     fn render_day(
         &self,
-        d: &NaiveDate,
+        d: &civil::Date,
         offset_month: usize,
         window: &mut Window,
         cx: &mut App,
@@ -538,7 +540,7 @@ impl Calendar {
         let state = self.state.read(cx);
         let (_, month) = state.offset_year_month(offset_month);
         let day = d.day();
-        let is_current_month = d.month() == month;
+        let is_current_month = d.month() as u32 == month;
         let is_active = state.date.is_active(d);
         let is_in_range = state.date.is_in_range(d);
 
@@ -549,7 +551,8 @@ impl Calendar {
             .as_ref()
             .map_or(false, |disabled| disabled.matched(&date));
 
-        let date_id: SharedString = format!("{}_{}", date.format("%Y-%m-%d"), offset_month).into();
+        let date_id: SharedString =
+            format!("{}_{}", date.strftime("%Y-%m-%d"), offset_month).into();
 
         self.item_button(
             date_id,
@@ -969,28 +972,25 @@ impl RenderOnce for Calendar {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
+    use jiff::civil;
 
     use super::Date;
 
     #[test]
     fn test_date_to_string() {
-        let date = Date::Single(Some(NaiveDate::from_ymd_opt(2024, 8, 3).unwrap()));
+        let date = Date::Single(Some(civil::date(2024, 8, 3)));
         assert_eq!(date.to_string(), "2024-08-03");
 
         let date = Date::Single(None);
         assert_eq!(date.to_string(), "nil");
 
-        let date = Date::Range(
-            Some(NaiveDate::from_ymd_opt(2024, 8, 3).unwrap()),
-            Some(NaiveDate::from_ymd_opt(2024, 8, 5).unwrap()),
-        );
+        let date = Date::Range(Some(civil::date(2024, 8, 3)), Some(civil::date(2024, 8, 5)));
         assert_eq!(date.to_string(), "2024-08-03 - 2024-08-05");
 
-        let date = Date::Range(Some(NaiveDate::from_ymd_opt(2024, 8, 3).unwrap()), None);
+        let date = Date::Range(Some(civil::date(2024, 8, 3)), None);
         assert_eq!(date.to_string(), "2024-08-03 - nil");
 
-        let date = Date::Range(None, Some(NaiveDate::from_ymd_opt(2024, 8, 5).unwrap()));
+        let date = Date::Range(None, Some(civil::date(2024, 8, 5)));
         assert_eq!(date.to_string(), "nil - 2024-08-05");
 
         let date = Date::Range(None, None);

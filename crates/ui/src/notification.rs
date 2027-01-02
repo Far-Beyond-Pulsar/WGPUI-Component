@@ -486,7 +486,9 @@ impl NotificationList {
             title: note.title.as_ref().map(ToString::to_string),
             message: note.message.as_ref().map(ToString::to_string),
             severity: severity.to_string(),
-            created_at: chrono::Utc::now().to_rfc3339(),
+            created_at: jiff::Timestamp::now()
+                .display_with_offset(jiff::tz::Offset::UTC)
+                .to_string(),
         });
         self.history.truncate(1000);
     }

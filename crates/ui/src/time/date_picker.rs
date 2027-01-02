@@ -1,12 +1,12 @@
 use std::rc::Rc;
 
-use chrono::NaiveDate;
 use gpui::{
     anchored, deferred, div, prelude::FluentBuilder as _, px, App, AppContext, ClickEvent, Context,
     ElementId, Empty, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, KeyBinding, MouseButton, ParentElement as _, Render, RenderOnce, SharedString,
     StatefulInteractiveElement as _, StyleRefinement, Styled, Subscription, Window,
 };
+use jiff::civil;
 use rust_i18n::t;
 
 use crate::{
@@ -47,8 +47,8 @@ pub enum DatePickerEvent {
 
 #[derive(Clone)]
 pub enum DateRangePresetValue {
-    Single(NaiveDate),
-    Range(NaiveDate, NaiveDate),
+    Single(civil::Date),
+    Range(civil::Date, civil::Date),
 }
 
 #[derive(Clone)]
@@ -59,14 +59,14 @@ pub struct DateRangePreset {
 
 impl DateRangePreset {
     /// Creates a new DateRangePreset with single date.
-    pub fn single(label: impl Into<SharedString>, single: NaiveDate) -> Self {
+    pub fn single(label: impl Into<SharedString>, single: civil::Date) -> Self {
         DateRangePreset {
             label: label.into(),
             value: DateRangePresetValue::Single(single),
         }
     }
     /// Creates a new DateRangePreset with a range of dates.
-    pub fn range(label: impl Into<SharedString>, start: NaiveDate, end: NaiveDate) -> Self {
+    pub fn range(label: impl Into<SharedString>, start: civil::Date, end: civil::Date) -> Self {
         DateRangePreset {
             label: label.into(),
             value: DateRangePresetValue::Range(start, end),

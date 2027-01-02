@@ -1,7 +1,7 @@
 use gpui::SharedString;
 #[cfg(not(target_family = "wasm"))]
 use mermaid_rs_renderer::render as render_mermaid;
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag};
 #[cfg(not(target_family = "wasm"))]
 use ratex_layout::{layout, to_display_list, LayoutOptions};
@@ -28,10 +28,10 @@ use crate::{
 /// unfinished version, so the oldest make room.
 const SVGS: usize = 128;
 
-static MATH_SVG_CACHE: Lazy<Mutex<Cache<String, SharedString>>> =
-    Lazy::new(|| Mutex::new(Cache::new(SVGS)));
-static MERMAID_SVG_CACHE: Lazy<Mutex<Cache<String, SharedString>>> =
-    Lazy::new(|| Mutex::new(Cache::new(SVGS)));
+static MATH_SVG_CACHE: LazyLock<Mutex<Cache<String, SharedString>>> =
+    LazyLock::new(|| Mutex::new(Cache::new(SVGS)));
+static MERMAID_SVG_CACHE: LazyLock<Mutex<Cache<String, SharedString>>> =
+    LazyLock::new(|| Mutex::new(Cache::new(SVGS)));
 
 /// Pixels per em of a rendered formula.
 #[cfg(not(target_family = "wasm"))]
@@ -50,12 +50,12 @@ const MATH_TEXT_COLOR: Color = Color {
 const MATH_TEXT_COLOR_CSS: &str = "rgba(1,2,3,1)";
 
 fn normalize_svg(svg: &str) -> String {
-    static SVG_OPEN_TAG_RE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r"(?s)^<svg\b([^>]*)>").expect("valid svg tag regex"));
-    static STYLE_ATTR_RE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r#"\sstyle="[^"]*""#).expect("valid style attr regex"));
-    static XLINK_HREF_RE: Lazy<Regex> =
-        Lazy::new(|| Regex::new(r#"\bxlink:href="#).expect("valid xlink href regex"));
+    static SVG_OPEN_TAG_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?s)^<svg\b([^>]*)>").expect("valid svg tag regex"));
+    static STYLE_ATTR_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"\sstyle="[^"]*""#).expect("valid style attr regex"));
+    static XLINK_HREF_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"\bxlink:href="#).expect("valid xlink href regex"));
 
     let Some(captures) = SVG_OPEN_TAG_RE.captures(svg) else {
         return svg.to_string();
@@ -550,10 +550,10 @@ mod tests {
     }
 }
 
-static BLOCK_DELIM_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\\\[(?s:(.*?))\\\]").expect("valid block math regex"));
-static INLINE_DELIM_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"\\\((.*?)\\\)").expect("valid inline math regex"));
+static BLOCK_DELIM_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\\[(?s:(.*?))\\\]").expect("valid block math regex"));
+static INLINE_DELIM_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\\((.*?)\\\)").expect("valid inline math regex"));
 
 fn normalize_katex_default_delimiters(raw: &str) -> String {
     fn normalize_text(segment: &str) -> String {
@@ -679,7 +679,7 @@ fn fence_math(source: &str) -> Cow<'_, str> {
     }
 
     const TILDES: &str = "~~~~~~~~~~~~";
-    static CONTAINER_RE: Lazy<Regex> = Lazy::new(|| {
+    static CONTAINER_RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)*")
             .expect("valid container regex")
     });
@@ -951,7 +951,7 @@ fn push<'a>(stack: &mut [Md<'a>], node: Md<'a>) {
 /// Make links of the bare URLs and e-mail addresses in the text, as GitHub
 /// does. `pulldown-cmark` leaves them as text.
 fn linkify(node: &mut Md) {
-    static AUTOLINK_RE: Lazy<Regex> = Lazy::new(|| {
+    static AUTOLINK_RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"(?i:https?://|www\.)[^\s<]+|[A-Za-z0-9._+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+",
         )

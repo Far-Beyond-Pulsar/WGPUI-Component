@@ -189,8 +189,8 @@ impl Colorize for Hsla {
     }
 }
 
-pub(crate) static DEFAULT_COLORS: once_cell::sync::Lazy<ShadcnColors> =
-    once_cell::sync::Lazy::new(|| {
+pub(crate) static DEFAULT_COLORS: std::sync::LazyLock<ShadcnColors> =
+    std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!("./default-colors.json"))
             .expect("failed to parse default-colors.json")
     });
