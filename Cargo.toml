@@ -83,7 +83,7 @@ tree-sitter-javascript          = { version = "0.25"}
 tree-sitter-jsdoc               = { version = "0.25"}
 tree-sitter-make                = { version = "1.1"}
 tree-sitter-md                  = { git = "https://github.com/tree-sitter-grammars/tree-sitter-markdown", tag = "v0.5.3"}
-tree-sitter-proto               = { version = "0.4"}
+tree-sitter-proto               = { version = "0.6"}
 tree-sitter-python              = { version = "0.25"}
 tree-sitter-ruby                = { version = "0.23"}
 tree-sitter-rust                = { version = "0.24"}
