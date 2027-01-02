@@ -497,7 +497,7 @@ impl LanguageRegistry {
     /// Returns the language configuration for the given language name.
     pub fn language(&self, name: &str) -> Option<LanguageConfig> {
         // Try to get by name first, there may have a custom language registered
-        // Then try to get built-in language to support short language names, e.g. "js" for "javascript"
+        // Then try to get built-in language to support short language names, e.g. "rs" for "rust"
         let languages = self.languages.lock().unwrap();
         languages
             .get(name)
@@ -523,7 +523,5 @@ mod tests {
         assert!(registry.language("foo").is_some());
         assert!(registry.language("rust").is_some());
         assert!(registry.language("rs").is_some());
-        assert!(registry.language("javascript").is_some());
-        assert!(registry.language("js").is_some());
     }
 }

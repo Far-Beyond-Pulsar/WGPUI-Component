@@ -66,34 +66,10 @@ ratex-svg                       = { version = "0.1.16", default-features = false
 ratex-types                     = "0.1.16"
 rust_decimal                    = "1.37"
 unicode-segmentation            = "1.12"
-tree-sitter-bash                = { version = "0.25"}
-tree-sitter-c                   = { version = "0.24"}
-tree-sitter-c-sharp             = { version = "0.23"}
-tree-sitter-cmake               = { version = "0.7"}
-tree-sitter-cpp                 = { version = "0.23"}
-tree-sitter-css                 = { version = "0.25"}
-tree-sitter-diff                = { version = "0.1"}
-tree-sitter-elixir              = { version = "0.3"}
-tree-sitter-embedded-template   = { version = "0.25"}
-tree-sitter-go                  = { version = "0.25"}
-tree-sitter-graphql             = { version = "0.1"}
-tree-sitter-html                = { version = "0.23"}
-tree-sitter-java                = { version = "0.23"}
-tree-sitter-javascript          = { version = "0.25"}
-tree-sitter-jsdoc               = { version = "0.25"}
-tree-sitter-make                = { version = "1.1"}
-tree-sitter-md                  = { git = "https://github.com/tree-sitter-grammars/tree-sitter-markdown", tag = "v0.5.3"}
-tree-sitter-proto               = { version = "0.4"}
-tree-sitter-python              = { version = "0.25"}
-tree-sitter-ruby                = { version = "0.23"}
 tree-sitter-rust                = { version = "0.24"}
-tree-sitter-scala               = { version = "0.26"}
 tree-sitter-sequel              = { version = "0.3"}
-tree-sitter-swift               = { version = "0.7"}
 tree-sitter-toml-ng             = { version = "0.7"}
 tree-sitter-typescript          = { version = "0.23"}
-tree-sitter-yaml                = { version = "0.7"}
-tree-sitter-zig                 = { version = "1.1"}
 
 [workspace.lints.rust]
 unsafe_code = "deny"

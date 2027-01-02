@@ -1436,8 +1436,15 @@ fn to_node(
             .map(|c| to_node(c, source, style, cx, highlight_theme))
             .collect()
     };
+    let code_highlighter = cx.code_highlighter;
     let code_block = |code: String, lang: Option<SharedString>| {
-        node::Node::CodeBlock(CodeBlock::new(code.into(), lang, style, highlight_theme))
+        node::Node::CodeBlock(CodeBlock::new(
+            code.into(),
+            lang,
+            style,
+            highlight_theme,
+            code_highlighter,
+        ))
     };
 
     match md.kind {
