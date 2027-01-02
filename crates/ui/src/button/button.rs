@@ -9,7 +9,7 @@ use crate::{
 use gpui::{
     div, prelude::FluentBuilder as _, px, relative, Action, AnyElement, App, ClickEvent, Context,
     Corner, Corners, Div, Edges, ElementId, Hsla, InteractiveElement, Interactivity, IntoElement,
-    ParentElement, Pixels, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
+    ParentElement, Pixels, RenderOnce, Role, SharedString, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, Window,
 };
 use std::rc::Rc;
@@ -459,11 +459,20 @@ impl RenderOnce for Button {
             .clone();
         let is_focused = focus_handle.is_focused(window);
 
+        // What a screen reader calls the button: an icon button has only its tooltip.
+        let accessible_name = self
+            .label
+            .clone()
+            .or_else(|| self.tooltip.as_ref().map(|(text, _)| text.clone()));
+
         let element = self
             .base
             .refine_style(&self.style)
             .relative()
             .group("")
+            .role(Role::Button)
+            .aria_disabled(self.disabled || self.loading)
+            .when_some(accessible_name, |this, name| this.aria_label(name))
             .when(!self.disabled, |this| {
                 this.track_focus(
                     &focus_handle
@@ -1001,5 +1010,45 @@ impl ButtonVariant {
             underline,
             shadow,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Render, TestAppContext};
+
+    use super::*;
+
+    struct Harness;
+
+    impl Render for Harness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .child(Button::new("save").label("Save").on_click(|_, _, _| {}))
+                .child(
+                    Button::new("close")
+                        .icon(crate::IconName::Close)
+                        .tooltip("Close tab"),
+                )
+                .child(Button::new("build").label("Build").disabled(true))
+        }
+    }
+
+    #[gpui::test]
+    fn buttons_are_published_to_screen_readers_by_name(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (_, cx) = cx.add_window_view(|_, _| Harness);
+        cx.run_until_parked();
+
+        cx.update(|window, _| {
+            assert_eq!(
+                window.published_controls(),
+                [
+                    (Role::Button, Some("Save".to_string()), false),
+                    (Role::Button, Some("Close tab".to_string()), false),
+                    (Role::Button, Some("Build".to_string()), true),
+                ]
+            );
+        });
     }
 }
