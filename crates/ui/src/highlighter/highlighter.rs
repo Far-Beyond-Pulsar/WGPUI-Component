@@ -1,3 +1,8 @@
+#[cfg(not(target_family = "wasm"))]
+use std::{
+    cell::RefCell,
+    hash::{DefaultHasher, Hash, Hasher},
+};
 use std::{
     collections::{BTreeSet, HashMap},
     ops::Range,
@@ -46,6 +51,68 @@ pub struct SyntaxHighlighter {
     parser: Parser,
     /// The last parsed tree.
     tree: Option<Tree>,
+
+    /// The language asked for, which the host may have a grammar for when
+    /// `language` fell back to plain text.
+    requested: SharedString,
+    /// What the host's highlighter answered for `text`.
+    host: RefCell<Option<HostStyles>>,
+}
+
+/// The longest text given to the host's highlighter, which reads all of it
+/// again after every change.
+#[cfg(not(target_family = "wasm"))]
+const HOST_TEXT_LIMIT: usize = 256 * 1024;
+
+#[cfg(not(target_family = "wasm"))]
+struct HostStyles {
+    /// The highlighter, its revision and the hash of the theme.
+    key: (usize, u64, u64),
+    /// In order and without overlap; `None` when the host has no grammar.
+    styles: Option<Vec<(Range<usize>, HighlightStyle)>>,
+}
+
+/// `styles` in order, without empty or overlapping ranges.
+#[cfg(not(target_family = "wasm"))]
+fn ordered(mut styles: Vec<(Range<usize>, HighlightStyle)>) -> Vec<(Range<usize>, HighlightStyle)> {
+    styles.sort_by_key(|(range, _)| range.start);
+    let mut end = 0;
+    styles.retain(|(range, _)| {
+        let keep = range.start >= end && range.end > range.start;
+        if keep {
+            end = range.end;
+        }
+        keep
+    });
+    styles
+}
+
+/// The part of `styles` inside `range`, with the default style for the text
+/// between them, so that the result covers all of `range`.
+#[cfg(not(target_family = "wasm"))]
+fn cover(
+    styles: &[(Range<usize>, HighlightStyle)],
+    range: &Range<usize>,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let mut covered = Vec::new();
+    let mut end = range.start;
+    let first = styles.partition_point(|(token, _)| token.end <= range.start);
+    for (token, style) in &styles[first..] {
+        let start = token.start.max(end);
+        let stop = token.end.min(range.end);
+        if start >= stop {
+            break;
+        }
+        if start > end {
+            covered.push((end..start, HighlightStyle::default()));
+        }
+        covered.push((start..stop, *style));
+        end = stop;
+    }
+    if end < range.end || covered.is_empty() {
+        covered.push((end..range.end, HighlightStyle::default()));
+    }
+    covered
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -178,7 +245,7 @@ impl<'a> gpui_sum_tree::Dimension<'a, HighlightSummary> for Range<usize> {
 impl SyntaxHighlighter {
     /// Create a new SyntaxHighlighter for HTML.
     pub fn new(lang: &str) -> Self {
-        match Self::build_combined_injections_query(&lang) {
+        let mut highlighter = match Self::build_combined_injections_query(&lang) {
             Ok(result) => result,
             Err(err) => {
                 tracing::warn!(
@@ -187,7 +254,35 @@ impl SyntaxHighlighter {
                 );
                 Self::build_combined_injections_query("text").unwrap()
             }
+        };
+        highlighter.requested = lang.to_string().into();
+        highlighter
+    }
+
+    /// The host's colours for `range`, or `None` when it has no grammar for
+    /// this language.
+    fn host_styles(
+        &self,
+        range: &Range<usize>,
+        theme: &HighlightTheme,
+    ) -> Option<Vec<(Range<usize>, HighlightStyle)>> {
+        let host = super::host_highlighter()?;
+        if self.text.len() > HOST_TEXT_LIMIT {
+            return None;
         }
+        let mut hasher = DefaultHasher::new();
+        theme.hash(&mut hasher);
+        let (function, revision) = host.cache_key();
+        let key = (function, revision, hasher.finish());
+        let mut cache = self.host.borrow_mut();
+        if cache.as_ref().is_none_or(|cached| cached.key != key) {
+            let styles = host
+                .highlight(&self.requested, &self.text.to_string(), theme)
+                .map(ordered);
+            *cache = Some(HostStyles { key, styles });
+        }
+        let styles = cache.as_ref()?.styles.as_ref()?;
+        Some(cover(styles, range))
     }
 
     /// Build the combined injections query for the given language.
@@ -322,6 +417,8 @@ impl SyntaxHighlighter {
             text: Rope::new(),
             parser,
             tree: None,
+            requested: SharedString::default(),
+            host: RefCell::new(None),
         })
     }
 
@@ -370,6 +467,7 @@ impl SyntaxHighlighter {
 
         self.tree = Some(new_tree);
         self.text = text.clone();
+        self.host.get_mut().take();
     }
 
     /// Match the visible ranges of nodes in the Tree for highlighting.
@@ -593,6 +691,10 @@ impl SyntaxHighlighter {
         range: &Range<usize>,
         theme: &HighlightTheme,
     ) -> Vec<(Range<usize>, HighlightStyle)> {
+        if let Some(styles) = self.host_styles(range, theme) {
+            return styles;
+        }
+
         let mut styles = vec![];
         let start_offset = range.start;
 
@@ -817,6 +919,47 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn host_test_highlight(
+        language: &str,
+        text: &str,
+        _theme: &HighlightTheme,
+    ) -> Option<Vec<(Range<usize>, HighlightStyle)>> {
+        if language != "host-test" {
+            return None;
+        }
+        Some(
+            text.match_indices("HOST")
+                .map(|(start, found)| (start..start + found.len(), color_style(gpui::green())))
+                .collect(),
+        )
+    }
+
+    fn host_test_revision() -> u64 {
+        0
+    }
+
+    #[test]
+    fn the_hosts_grammar_colours_text_and_its_gaps_are_covered() {
+        crate::highlighter::set_host_highlighter(crate::highlighter::CodeHighlighter::new(
+            host_test_highlight,
+            host_test_revision,
+        ));
+        let theme = HighlightTheme::default_dark();
+        let plain = HighlightStyle::default();
+        let green = color_style(gpui::green());
+        assert_eq!(
+            highlight_text("host-test", "a HOST b", &theme),
+            vec![(0..2, plain), (2..6, green), (6..8, plain)]
+        );
+
+        let mut highlighter = SyntaxHighlighter::new("host-test");
+        highlighter.update(None, &Rope::from_str("a HOST b"));
+        assert_eq!(highlighter.styles(&(3..5), &theme), vec![(3..5, green)]);
+        // A change is highlighted again.
+        highlighter.update(None, &Rope::from_str("HOST"));
+        assert_eq!(highlighter.styles(&(0..4), &theme), vec![(0..4, green)]);
     }
 
     #[test]

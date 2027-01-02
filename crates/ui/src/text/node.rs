@@ -371,6 +371,9 @@ fn code_styles(
     static CACHE: Lazy<Mutex<Cache<StyledKey, Styles>>> =
         Lazy::new(|| Mutex::new(Cache::new(STYLED_BLOCKS)));
 
+    // In the key, so that a change of the host's grammars colours a block again.
+    let code_highlighter = code_highlighter.or_else(crate::highlighter::host_highlighter);
+
     let mut hasher = DefaultHasher::new();
     theme.hash(&mut hasher);
     let (highlighter, revision) =
