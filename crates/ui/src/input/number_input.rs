@@ -32,6 +32,7 @@ pub struct NumberInput {
     suffix: Option<AnyElement>,
     appearance: bool,
     disabled: bool,
+    center_text: bool,
 }
 
 impl NumberInput {
@@ -46,6 +47,7 @@ impl NumberInput {
             suffix: None,
             appearance: true,
             disabled: false,
+            center_text: false,
         }
     }
 
@@ -56,6 +58,12 @@ impl NumberInput {
 
     pub fn size(mut self, size: impl Into<Size>) -> Self {
         self.size = size.into();
+        self
+    }
+
+    /// Center the number between the minus and plus buttons.
+    pub fn center_text(mut self) -> Self {
+        self.center_text = true;
         self
     }
 
@@ -212,6 +220,7 @@ impl RenderOnce for NumberInput {
                     .min_w_0()
                     .appearance(false)
                     .disabled(self.disabled)
+                    .center_text(self.center_text)
                     .px(px(2.) * scale)
                     .gap_0()
                     .when_some(self.prefix, |this, prefix| this.prefix(prefix))

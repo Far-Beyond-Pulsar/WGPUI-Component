@@ -436,6 +436,16 @@ impl CodeBlock {
         self.code.clone()
     }
 
+    #[cfg(test)]
+    pub(crate) fn lang(&self) -> Option<&str> {
+        self.lang.as_deref()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn source(&self) -> &str {
+        &self.code
+    }
+
     pub(super) fn selected_text(&self) -> String {
         // Code block line selection is not tracked across renders.
         String::new()
