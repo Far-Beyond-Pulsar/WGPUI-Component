@@ -1,0 +1,51 @@
+root
+  h1 "Tables and task lists"
+  table [Left, Center, Right]
+    row "Left" | "Center" | "Right"
+    row c:"a" | b:"b" | <https://c.dev>:"c"
+    row "short row"
+  ul
+    item [x]
+      p "done"
+    item [ ]
+      p "open with " i:"emphasis"
+  h2 "Nested and loose lists"
+  ol from 1
+    item
+      p "first"
+      ul
+        item
+          p "inner"
+          ol from 1
+            item
+              p "innermost"
+        item
+          p s:"struck"
+    item
+      p "second"
+    item spread
+      p "after a blank line"
+      p "with a second paragraph"
+  h2 "Footnotes and links"
+  p "A claim" i:"[note]" " with " <http://www.b.dev>:"www.b.dev" ", " <mailto:me@c.dev>:"me@c.dev" ", " <https://a.dev/x_(y)>:"https://a.dev/x_(y)" ", " <mailto:d@e.dev>:"d@e.dev" " and " <https://r.dev>{Title}:"a reference" ".\nA hard\nbreak and a\nsecond one."
+  definition "r" "https://r.dev" Some("Title")
+  p i:"[note]: " "The note."
+  h2 "Inline HTML"
+  p "Some <b>bold</b>, <i>italic</i>, <code>code</code> and a\nbreak."
+  p "A " b:"paragraph" " of HTML."
+  callout Warning
+    p "A callout with code."
+  quote
+    p "A quote\nover two lines."
+  divider
+  h2 "Code blocks"
+  code Some("rust") "fn main() {\n    let x = \"y\"; // comment\n}"
+  code None "plain"
+  code None "indented code"
+  h2 "Math"
+  p "Inline " math("a^2 + b^2", display=false) " and " math("c_1", display=false) " in a line, costs $5 and $10."
+  p math("\\frac{a}{b}\n\n= c", display=true)
+  p math("\n\\sum_{i=0}^{n} i\n", display=true)
+  h2 "Mermaid"
+  p mermaid("graph TD\n  A[Start] --> B{Choice}\n  B -->|yes| C[End]\n  B -->|no| A")
+  p "Text after the diagram."
