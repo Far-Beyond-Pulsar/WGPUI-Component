@@ -351,10 +351,10 @@ impl Paragraph {
 #[cfg(not(target_family = "wasm"))]
 const STYLED_BLOCKS: usize = 256;
 
-/// A language, a code, the hash of the theme it was coloured with and the
-/// highlighter that coloured it.
+/// A language, a code, the hash of the theme it was coloured with, the
+/// highlighter that coloured it and its grammar revision.
 #[cfg(not(target_family = "wasm"))]
-type StyledKey = (SharedString, SharedString, u64, usize);
+type StyledKey = (SharedString, SharedString, u64, usize, u64);
 
 #[cfg(not(target_family = "wasm"))]
 type Styles = Vec<(Range<usize>, HighlightStyle)>;
@@ -373,11 +373,14 @@ fn code_styles(
 
     let mut hasher = DefaultHasher::new();
     theme.hash(&mut hasher);
+    let (highlighter, revision) =
+        code_highlighter.map_or((0, 0), |highlighter| highlighter.cache_key());
     let key = (
         lang.clone(),
         code.clone(),
         hasher.finish(),
-        code_highlighter.map_or(0, |highlighter| highlighter as usize),
+        highlighter,
+        revision,
     );
     if let Ok(mut cache) = CACHE.lock() {
         if let Some(styles) = cache.get(&key) {
@@ -398,7 +401,9 @@ fn parse_styles(
     theme: &HighlightTheme,
     code_highlighter: Option<crate::highlighter::CodeHighlighter>,
 ) -> Styles {
-    if let Some(styles) = code_highlighter.and_then(|highlight| highlight(lang, code, theme)) {
+    if let Some(styles) =
+        code_highlighter.and_then(|highlighter| highlighter.highlight(lang, code, theme))
+    {
         return styles;
     }
     let mut highlighter = SyntaxHighlighter::new(lang);
@@ -1761,6 +1766,10 @@ mod highlight_tests {
         Some(vec![(start..start + "HOST".len(), style)])
     }
 
+    fn test_revision() -> u64 {
+        0
+    }
+
     #[test]
     fn the_code_highlighter_is_used_and_built_in_colours_a_language_it_answers_nothing_for() {
         let theme = HighlightTheme::default_dark();
@@ -1770,7 +1779,7 @@ mod highlight_tests {
             Some(SharedString::from("host-test")),
             &style,
             &theme,
-            Some(test_highlighter),
+            Some(CodeHighlighter::new(test_highlighter, test_revision)),
         );
         assert_eq!(host.styles.len(), 1);
         assert_eq!(host.styles[0].0, 2..6);
@@ -1781,7 +1790,7 @@ mod highlight_tests {
             Some(SharedString::from("json")),
             &style,
             &theme,
-            Some(test_highlighter),
+            Some(CodeHighlighter::new(test_highlighter, test_revision)),
         );
         assert!(
             built_in
