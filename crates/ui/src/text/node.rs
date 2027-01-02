@@ -13,7 +13,7 @@ use gpui::{
     MouseButton, ObjectFit, ParentElement, RenderImage, SharedString, SharedUri,
     StatefulInteractiveElement, Styled, StyledImage as _, Window,
 };
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use pulldown_cmark::Alignment;
 use regex;
 #[cfg(not(target_family = "wasm"))]
@@ -35,8 +35,8 @@ use crate::{
 
 use super::{utils::list_item_prefix, TextViewStyle};
 
-static SVG_RENDER_CACHE: Lazy<Mutex<HashMap<(u64, u16), Arc<CachedSvgImage>>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
+static SVG_RENDER_CACHE: LazyLock<Mutex<HashMap<(u64, u16), Arc<CachedSvgImage>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Clone)]
 struct CachedSvgImage {
@@ -362,8 +362,8 @@ type Styles = Vec<(Range<usize>, HighlightStyle)>;
 /// made is not parsed again.
 #[cfg(not(target_family = "wasm"))]
 fn code_styles(code: &SharedString, lang: &SharedString, theme: &HighlightTheme) -> Styles {
-    static CACHE: Lazy<Mutex<Cache<StyledKey, Styles>>> =
-        Lazy::new(|| Mutex::new(Cache::new(STYLED_BLOCKS)));
+    static CACHE: LazyLock<Mutex<Cache<StyledKey, Styles>>> =
+        LazyLock::new(|| Mutex::new(Cache::new(STYLED_BLOCKS)));
 
     let mut hasher = DefaultHasher::new();
     theme.hash(&mut hasher);

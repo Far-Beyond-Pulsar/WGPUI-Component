@@ -205,12 +205,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use parking_lot::Mutex;
 
 rust_i18n::i18n!("locales", fallback = "en");
 
-static LAST_OPENED_URL: Lazy<Mutex<Option<(String, Instant)>>> = Lazy::new(|| Mutex::new(None));
+static LAST_OPENED_URL: LazyLock<Mutex<Option<(String, Instant)>>> = LazyLock::new(|| Mutex::new(None));
 
 // Re-export translation function for use by other ui crates
 /// Translate a key to the current locale
