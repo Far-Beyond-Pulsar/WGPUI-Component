@@ -127,6 +127,7 @@ fn render_mermaid_svg(value: &str) -> Option<SharedString> {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use super::{normalize_katex_default_delimiters, parse, render_math_svg};
+    use crate::text::format::outline::outline;
     use crate::text::{node::Node, node::NodeContext, node::Paragraph};
 
     fn blocks(source: &str) -> Vec<Node> {
@@ -162,6 +163,20 @@ mod tests {
 
     fn pair(text: &str, url: &str) -> (String, String) {
         (text.into(), url.into())
+    }
+
+    /// Every feature of `testdata/features.md` is parsed into the same tree as
+    /// with the parser used before, but for hard line breaks, which are now
+    /// kept, and dollar amounts, which are no longer a formula.
+    #[test]
+    fn every_feature_keeps_its_structure() {
+        let mut cx = NodeContext::default();
+        let style = crate::text::TextViewStyle::default();
+        let theme = crate::highlighter::HighlightTheme::default_dark();
+        let source = include_str!("testdata/features.md").replace("\r\n", "\n");
+        let node = parse(&source, &style, &mut cx, &theme).expect("valid markdown");
+        let expected = include_str!("testdata/features.txt").replace("\r\n", "\n");
+        assert_eq!(outline(&node, &cx), expected);
     }
 
     #[test]
@@ -545,6 +560,52 @@ mod tests {
     }
 
     #[test]
+    fn bare_links_need_a_domain() {
+        for source in [
+            "the http://, https:// schemes",
+            "http://] http://_ www. www.) (www.)",
+            "a@b.dev_ a@b.c1 http://a.b_c",
+            "<b>www.a.dev",
+        ] {
+            assert_eq!(links(source), [], "{source:?}");
+        }
+        assert_eq!(
+            links("[see http://a.dev]; or http://b.dev;"),
+            [
+                pair("http://a.dev", "http://a.dev"),
+                pair("http://b.dev", "http://b.dev"),
+            ]
+        );
+        assert_eq!(
+            links("http://localhost:8080/a_b"),
+            [pair(
+                "http://localhost:8080/a_b",
+                "http://localhost:8080/a_b"
+            )]
+        );
+    }
+
+    #[test]
+    fn a_formula_in_parentheses_may_have_spaces_inside() {
+        let paragraph = parse_inline("\\( a + b \\)");
+        let image = paragraph.children[0].image.as_ref().expect("a formula");
+        assert_eq!(image.math_tex.as_deref(), Some("a + b"));
+    }
+
+    #[test]
+    fn dollars_in_other_blocks_stay_dollars() {
+        // After a tab, they are indented code.
+        let found = blocks("\t$$");
+        let [Node::CodeBlock(code)] = &found[..] else {
+            panic!("expected code: {found:?}");
+        };
+        assert_eq!(code.source(), "$$");
+
+        let shown = format!("{:?}", blocks("<div>\n$$\nx\n$$\n</div>"));
+        assert!(shown.contains("$$") && !shown.contains("~~~"), "{shown}");
+    }
+
+    #[test]
     fn invalid_math_is_not_rendered() {
         assert!(render_math_svg(r"\frac{a}{").is_none());
     }
@@ -567,7 +628,11 @@ fn normalize_katex_default_delimiters(raw: &str) -> String {
 
         INLINE_DELIM_RE
             .replace_all(&with_blocks, |caps: &regex::Captures| {
-                format!("${}$", &caps[1])
+                // `$ x $` is not a formula, unlike `\( x \)`.
+                match caps[1].trim() {
+                    "" => caps[0].to_string(),
+                    math => format!("${math}$"),
+                }
             })
             .into_owned()
     }
@@ -666,6 +731,9 @@ fn normalize_katex_default_delimiters(raw: &str) -> String {
     out
 }
 
+/// The fence that `fence_math` writes.
+const MATH_TILDES: &str = "~~~~~~~~~~~~";
+
 /// The info string of the fences that `fence_math` writes. Nothing typed has it.
 const MATH_FENCE: &str = "\u{1}math";
 
@@ -678,7 +746,6 @@ fn fence_math(source: &str) -> Cow<'_, str> {
         return source.into();
     }
 
-    const TILDES: &str = "~~~~~~~~~~~~";
     static CONTAINER_RE: Lazy<Regex> = Lazy::new(|| {
         Regex::new(r"^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)*")
             .expect("valid container regex")
@@ -696,7 +763,11 @@ fn fence_math(source: &str) -> Cow<'_, str> {
         let prefix = &body[..CONTAINER_RE.find(body).map_or(0, |found| found.end())];
         let rest = &body[prefix.len()..];
         let quotes = prefix.matches('>').count();
-        let column = prefix.len();
+        // A tab reaches the next multiple of four columns.
+        let column = prefix.chars().fold(0, |at, c| match c {
+            '\t' => at + 4 - at % 4,
+            _ => at + 1,
+        });
         let marker = rest.chars().next().unwrap_or(' ');
         let run = rest.len() - rest.trim_start_matches(marker).len();
 
@@ -705,7 +776,7 @@ fn fence_math(source: &str) -> Cow<'_, str> {
                 if marker == '$' && run >= dollars && rest[run..].trim().is_empty() {
                     math = None;
                     out.push_str(prefix);
-                    out.push_str(TILDES);
+                    out.push_str(MATH_TILDES);
                     out.push_str(&line[body.len()..]);
                 } else {
                     out.push_str(line);
@@ -734,7 +805,7 @@ fn fence_math(source: &str) -> Cow<'_, str> {
                 } else if marker == '$' && run >= 2 && !rest[run..].contains('$') {
                     math = Some((run, quotes, column));
                     out.push_str(prefix);
-                    out.push_str(TILDES);
+                    out.push_str(MATH_TILDES);
                     out.push_str(MATH_FENCE);
                     out.push_str(&line[body.len()..]);
                     continue;
@@ -832,7 +903,7 @@ pub(crate) fn parse(
     let Some(mut root) = stack.pop() else {
         return Err("unbalanced markdown events".into());
     };
-    linkify(&mut root);
+    linkify(&mut root, &normalized);
 
     let mut definitions = definitions.into_iter().peekable();
     let mut children = Vec::new();
@@ -950,7 +1021,7 @@ fn push<'a>(stack: &mut [Md<'a>], node: Md<'a>) {
 
 /// Make links of the bare URLs and e-mail addresses in the text, as GitHub
 /// does. `pulldown-cmark` leaves them as text.
-fn linkify(node: &mut Md) {
+fn linkify(node: &mut Md, source: &str) {
     static AUTOLINK_RE: Lazy<Regex> = Lazy::new(|| {
         Regex::new(
             r"(?i:https?://|www\.)[^\s<]+|[A-Za-z0-9._+-]+@[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+",
@@ -968,7 +1039,7 @@ fn linkify(node: &mut Md) {
     let mut children = Vec::with_capacity(node.children.len());
     for mut child in std::mem::take(&mut node.children) {
         let Kind::Text(text) = &child.kind else {
-            linkify(&mut child);
+            linkify(&mut child, source);
             children.push(child);
             continue;
         };
@@ -976,12 +1047,21 @@ fn linkify(node: &mut Md) {
         let range = child.range.clone();
         let mut done = 0;
         for found in AUTOLINK_RE.find_iter(text) {
-            let link = trim_link(found.as_str());
-            let lower = link.to_ascii_lowercase();
+            let lower = found.as_str().to_ascii_lowercase();
             let web = lower.starts_with("http://") || lower.starts_with("https://");
             let www = lower.starts_with("www.");
-            // What may come before each kind of link, as in GitHub's rules.
-            let before = text[..found.start()].chars().next_back();
+            let link = if web || www {
+                trim_link(found.as_str())
+            } else {
+                found.as_str()
+            };
+            // What may come before each kind of link, as in GitHub's rules. At
+            // the start of a piece of text, that is what the source has there,
+            // such as the end of an HTML tag.
+            let before = match found.start() {
+                0 => source[..range.start].chars().next_back(),
+                start => text[..start].chars().next_back(),
+            };
             let joined = before.is_some_and(|c| {
                 if web {
                     c.is_ascii_alphabetic()
@@ -991,7 +1071,16 @@ fn linkify(node: &mut Md) {
                     c == '/'
                 }
             });
-            if joined {
+            let valid = if web {
+                link.split_once("://")
+                    .is_some_and(|(_, rest)| is_domain(rest))
+            } else if www {
+                // Trimming can leave no more than `www`.
+                link.len() > "www.".len() && is_domain(link)
+            } else {
+                link.ends_with(|c: char| c.is_ascii_alphabetic())
+            };
+            if joined || !valid {
                 continue;
             }
             let url = if web {
@@ -1028,12 +1117,27 @@ fn linkify(node: &mut Md) {
     node.children = children;
 }
 
+/// Whether `url`, after any scheme, starts with a domain as GitHub reads one:
+/// not with punctuation, and with no `_` in its last two parts.
+fn is_domain(url: &str) -> bool {
+    if url.is_empty() || url.starts_with(|c: char| c.is_ascii_punctuation() || c.is_whitespace()) {
+        return false;
+    }
+    let end = url
+        .find(|c: char| c.is_ascii_punctuation() && !"-._".contains(c))
+        .unwrap_or(url.len());
+    !url[..end]
+        .rsplit('.')
+        .take(2)
+        .any(|part| part.contains('_'))
+}
+
 /// Punctuation at the end of a bare URL belongs to the sentence, and so does a
 /// closing parenthesis that has no opening one in the URL.
 fn trim_link(mut link: &str) -> &str {
     loop {
         let unopened = link.ends_with(')') && link.matches('(').count() < link.matches(')').count();
-        if unopened || link.ends_with(|c| "?!.,:;*_~'\"".contains(c)) {
+        if unopened || link.ends_with(|c| "?!.,:;*_~'\"]".contains(c)) {
             link = &link[..link.len() - 1];
         } else {
             return link;
@@ -1483,6 +1587,10 @@ fn to_node(
         }
         Kind::Tag(Tag::HtmlBlock) => {
             let html: String = md.children.iter().map(Md::plain_text).collect();
+            // `fence_math` does not know where HTML blocks are.
+            let html = html
+                .replace(&format!("{MATH_TILDES}{MATH_FENCE}"), "$$")
+                .replace(MATH_TILDES, "$$");
             let html = html.trim_end_matches('\n');
             match super::html::parse(html, cx) {
                 Ok(el) => el,

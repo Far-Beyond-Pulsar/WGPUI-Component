@@ -273,8 +273,10 @@ impl InputState {
         // bounds.origin includes the scroll offset applied during rendering
 
         // The mouse position relative to the element (not scrolled)
-        let element_relative_position =
-            position - self.input_bounds.origin - point(line_number_width, px(0.));
+        let center_offset = last_layout.center_offset.unwrap_or_default();
+        let element_relative_position = position
+            - self.input_bounds.origin
+            - point(line_number_width + center_offset, px(0.));
 
         // Now we need to find which line this corresponds to
         // The visible_top is already relative to the scroll, so we work in "content space"

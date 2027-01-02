@@ -261,6 +261,9 @@ pub(in crate::input) struct LastLayout {
     pub(in crate::input) wrap_width: Option<Pixels>,
     /// The line number area width of text layout, if not line number, this will be 0px.
     pub(in crate::input) line_number_width: Pixels,
+    /// How far centered text is drawn from the left of the input; `None` when
+    /// it is not centered (not asked for, or too long to fit).
+    pub(in crate::input) center_offset: Option<Pixels>,
     /// The cursor position (top, left) in pixels.
     pub(in crate::input) cursor_bounds: Option<Bounds<Pixels>>,
 }
@@ -325,6 +328,8 @@ pub struct InputState {
     pub(in crate::input) last_selected_range: Option<Selection>,
     pub(in crate::input) selecting: bool,
     pub(in crate::input) disabled: bool,
+    /// See `TextInput::center_text`.
+    pub(in crate::input) center_text: bool,
     pub(in crate::input) fixed_height: bool,
     pub(in crate::input) masked: bool,
     pub(in crate::input) clean_on_escape: bool,
@@ -479,6 +484,7 @@ impl InputState {
             input_bounds: Bounds::default(),
             selecting: false,
             disabled: false,
+            center_text: false,
             fixed_height: false,
             masked: false,
             clean_on_escape: false,
